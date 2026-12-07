@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "RPG Portal",
+  "short_name": "RPG Portal",
+  "description": "Your real life, tracked like an RPG.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111629",
+  "theme_color": "#151d33",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
