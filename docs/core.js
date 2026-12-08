@@ -2,23 +2,25 @@
 // Everything that can be derived (skill XP, stat XP, quest progress, totals) is
 // computed from records, never stored, so numbers can't drift out of sync.
 
-export const APP_VERSION = '0.8.1';
+export const APP_VERSION = '0.9.0';
 export const SCHEMA = 1;
 export const STORAGE_KEY = 'rpgPortal';
 export const PREV_KEY = 'rpgPortal.prev';
 
 // ---------------------------------------------------------------- rules
 export const RULES = {
-  version: 1,
+  version: 2,
   tiers: {
     routine:   { label: 'Routine',   xp: 10,  needs: null,       hint: 'Normal practice or a small step.' },
     notable:   { label: 'Notable',   xp: 30,  needs: 'note',     hint: 'Something new or hard. Say what in one line.' },
     milestone: { label: 'Milestone', xp: 100, needs: 'evidence', hint: 'A real result you can point to. Needs evidence.' },
+    life:      { label: 'Life event', xp: 1500, needs: 'evidence', hint: 'Rare and life-changing: an exam that opens doors, a new job, moving country. Counts for your character level only. Needs evidence.' },
   },
   practiceStep: 100,   // practice level n+1 needs 100·n more XP than level n
   duplicateHours: 24,
   changelog: [
     { version: 1, date: '2026-12-07', text: 'Three tiers replace the 0–100 score: Routine 10, Notable 30, Milestone 100. Time spent alone never adds XP. Custom amounts need a reason.' },
+    { version: 2, date: '2026-12-08', text: 'Character level runs on a 1–100 life scale with a starting level. New tier: Life event 1,500 XP (rare, needs evidence, character level only, never auto-added).' },
   ],
 };
 
@@ -68,7 +70,7 @@ export function defaultData() {
   };
   return {
     app: 'rpg-portal', schema: SCHEMA, createdAt: t, updatedAt: t,
-    settings: { name: '', currency: '', autoApproveRoutine: true, rustyDays: 30, lastBackupAt: null, quick: [], weekTarget: 5, avatar: { id: 'hero', skin: 1 } },
+    settings: { name: '', currency: '', autoApproveRoutine: true, rustyDays: 30, lastBackupAt: null, quick: [], weekTarget: 5, avatar: { id: 'hero', skin: 1 }, startLevel: 1, startReason: '' },
     stats, skills: [], quests: [q], logs: [], assessments: [],
     inventory: { cash: 0, items: [], tx: [] },
   };
@@ -96,6 +98,7 @@ export function migrate(d) {
     if (d.settings && !Array.isArray(d.settings.quick)) d.settings.quick = [];
     if (d.settings && !Number.isFinite(d.settings.weekTarget)) d.settings.weekTarget = 5;
     if (d.settings && !d.settings.avatar) d.settings.avatar = { id: 'wizard', skin: 1 }; // the old 🧙
+    if (d.settings && !Number.isInteger(d.settings.startLevel)) { d.settings.startLevel = 1; d.settings.startReason = d.settings.startReason || ''; }
     // future: if (d.schema === 1) { ...; d.schema = 2 }
     return d;
   }
@@ -252,7 +255,8 @@ export function voidLog(data, id, reason) {
 const counted = l => l.status === 'approved';
 export function characterXP(data) { return data.logs.filter(counted).reduce((a, l) => a + l.xp, 0); }
 export function xpSince(data, sinceMs) { return data.logs.filter(l => counted(l) && Date.parse(l.date) >= sinceMs).reduce((a, l) => a + l.xp, 0); }
-export function skillXP(data, skillId) { return data.logs.filter(l => counted(l) && l.skillIds.includes(skillId)).reduce((a, l) => a + l.xp, 0); }
+// Life events move your character, not a skill's practice level.
+export function skillXP(data, skillId) { return data.logs.filter(l => counted(l) && l.tier !== 'life' && l.skillIds.includes(skillId)).reduce((a, l) => a + l.xp, 0); }
 
 // Practice level: L1 at 0, L2 at 100, L3 at 300, L4 at 600 ... (step grows by 100 each level)
 export function practiceLevel(xp) {
@@ -262,16 +266,45 @@ export function practiceLevel(xp) {
   return { level: lvl, floor: need, next, pct: Math.round(((xp - need) / (next - need)) * 100) };
 }
 
-// Character level: all your XP together, so the steps are bigger (L2 at 150, L3 at 450, L4 at 900, L5 at 1,500 …).
+// Character level on a 1–100 life scale. Level n+1 needs 150·n more XP than level n
+// (L2 at 150, L10 at 6,750, L30 at 65,250, L50 at 183,750, L100 at 742,500).
+// You can start above Level 1 (a life assessment); earned XP stacks on top of that level's floor.
 export const CHARACTER_STEP = 150;
-export function characterLevel(xp) {
-  let lvl = 1, need = 0;
-  while (xp >= need + CHARACTER_STEP * lvl) { need += CHARACTER_STEP * lvl; lvl++; }
-  const next = need + CHARACTER_STEP * lvl;
-  return { level: lvl, floor: need, next, toNext: next - xp, pct: Math.round(((xp - need) / (next - need)) * 100) };
+export const MAX_LEVEL = 100;
+export const levelFloor = n => (CHARACTER_STEP * n * (n - 1)) / 2;
+export function characterLevel(xp, startLevel = 1) {
+  const start = Math.min(MAX_LEVEL, Math.max(1, Math.floor(num(startLevel, 1))));
+  const total = levelFloor(start) + Math.max(0, xp);
+  let lvl = start;
+  while (lvl < MAX_LEVEL && total >= levelFloor(lvl + 1)) lvl++;
+  const floor = levelFloor(lvl), next = lvl < MAX_LEVEL ? levelFloor(lvl + 1) : floor;
+  return { level: lvl, total, floor, next, toNext: next - total, perLevel: next - floor, pct: next > floor ? Math.round(((total - floor) / (next - floor)) * 100) : 100 };
 }
-export const LEVEL_TITLES = [[1, 'Novice'], [3, 'Apprentice'], [5, 'Journeyman'], [8, 'Adept'], [12, 'Expert'], [16, 'Master'], [20, 'Legend']];
-export const levelTitle = lvl => LEVEL_TITLES.filter(([l]) => lvl >= l).pop()[1];
+export const lifeLevel = data => characterLevel(characterXP(data), data.settings.startLevel);
+
+// The life scale: where a level sits in the real world. Light-hearted, a way to gauge, not a judgement.
+export const RANKS = [
+  [1, 'Wanderer', 'Nothing to your name yet'],
+  [10, 'Settler', 'A roof, food and a basic income'],
+  [20, 'Journeyman', 'A stable job and a few real skills'],
+  [30, 'Adept', 'Qualified and multi-skilled, with a plan going somewhere'],
+  [40, 'Veteran', 'An established professional, or a small business owner'],
+  [50, 'Master', 'A senior manager or recognised specialist, financially comfortable'],
+  [60, 'Champion', 'A respected expert, or wealthy, or locally influential'],
+  [70, 'Lord', 'Influential in your country or industry'],
+  [80, 'Grandmaster', 'A CEO, a national figure'],
+  [90, 'Sovereign', 'World-class: global influence'],
+  [100, 'Legend', 'President of the United States'],
+];
+export const rankOf = lvl => RANKS.filter(([l]) => lvl >= l).pop();
+export const levelTitle = lvl => rankOf(lvl)[1];
+
+// Recent pace: average XP per week over the last 4 weeks, and weeks to the next level at that pace.
+export function pace(data, at = Date.now()) {
+  const perWeek = Math.round(xpSince(data, at - 28 * 864e5) / 4);
+  const lv = lifeLevel(data);
+  return { perWeek, weeksToNext: perWeek > 0 ? Math.ceil(lv.toNext / perWeek) : null };
+}
 
 export function statXP(data, statId) {
   return Math.round(data.skills.filter(s => !s.archived).reduce((a, s) => a + skillXP(data, s.id) * (num(s.weights[statId]) / 100), 0));
@@ -417,7 +450,7 @@ export function claudePrompt(data, draft) {
   const sk = data.skills.filter(s => (draft.skillIds || []).includes(s.id));
   const lines = [
     'You are the Game Master for my RPG Portal, a real-life progression tracker. Be honest; do not exaggerate competence.',
-    `Rules v${RULES.version}: Routine = ${RULES.tiers.routine.xp} XP (normal practice), Notable = ${RULES.tiers.notable.xp} XP (something new or hard), Milestone = ${RULES.tiers.milestone.xp} XP (a real result with evidence). Time spent alone never adds XP.`,
+    `Rules v${RULES.version}: Routine = ${RULES.tiers.routine.xp} XP (normal practice), Notable = ${RULES.tiers.notable.xp} XP (something new or hard), Milestone = ${RULES.tiers.milestone.xp} XP (a real result with evidence), Life event = ${RULES.tiers.life.xp} XP (rare, life-changing, with evidence). Time spent alone never adds XP.`,
     '',
     `Activity: ${draft.text || '(not written yet)'}`,
     draft.note ? `What was new/hard: ${draft.note}` : '',
@@ -529,6 +562,13 @@ export function planAssessment(data, a) {
 
   const nm = a.profile && String(a.profile.name || '').trim();
   if (nm && nm !== data.settings.name) add({ kind: 'name', label: 'Your name', before: data.settings.name || '(not set)', after: nm });
+  const sl = a.profile && a.profile.startLevel;
+  if (sl !== undefined) {
+    const lvl = Math.floor(Number(sl)), why = String((a.profile && a.profile.why) || '').trim();
+    if (!(lvl >= 1 && lvl < MAX_LEVEL)) warnings.push(`Starting level "${sl}" skipped: it must be between 1 and ${MAX_LEVEL - 1}.`);
+    else if (!why) warnings.push('Starting level skipped: it needs a short "why".');
+    else if (lvl !== data.settings.startLevel) add({ kind: 'startLevel', label: 'Starting level', before: `Level ${data.settings.startLevel || 1}`, after: `Level ${lvl} · ${levelTitle(lvl)} (${why})`, level: lvl, why });
+  }
 
   for (const s of a.stats || []) {
     const st = data.stats.find(x => x.id === norm(s.id) || norm(x.name) === norm(s.id || s.name));
@@ -670,6 +710,7 @@ export function applyAssessment(data, a, chosen) {
   const t = nowISO();
   for (const c of [...chosen].sort((x, y) => (x.kind === 'quick') - (y.kind === 'quick'))) {
     if (c.kind === 'name') data.settings.name = c.after;
+    else if (c.kind === 'startLevel') { data.settings.startLevel = c.level; data.settings.startReason = c.why; }
     else if (c.kind === 'stat') {
       const st = data.stats.find(x => x.id === c.statId);
       st.history = st.history || [];
@@ -739,6 +780,7 @@ export function applyAssessment(data, a, chosen) {
 export function interviewPrompt(data) {
   const snap = [
     `Name: ${data.settings.name || '(not set)'}`,
+    `Starting level on the life scale: ${data.settings.startLevel || 1}${data.settings.startReason ? ` (${data.settings.startReason})` : ''}`,
     'Stats:', ...data.stats.map(s => `- ${s.id}: ${s.note} [${s.confidence}]`),
     'Skills:', ...(data.skills.filter(s => !s.archived).map(s => `- ${s.name}: proven ${s.proven && s.ladder[s.proven.index] ? s.ladder[s.proven.index].label : 'not set'}; goals: ${s.goals.map(g => g.text + (g.done ? ' (done)' : '')).join('; ') || 'none'}`)),
     ...(data.skills.length ? [] : ['- (none yet)']),
@@ -775,7 +817,7 @@ When I type CODE: reply with ONLY one code block in exactly this JSON shape. Inc
  "skills":[{"name":"Spanish","icon":"🇪🇸","ladder":"cefr","proven":{"level":"A2","evidence":"A2 exam certificate 2024"},"weights":{"social":70,"mind":30},"goals":["Pass a B1 exam"]}],
  "quests":[{"name":"…","type":"Main|Side","status":"Active|Planned","description":"what done looks like","deadline":"YYYY-MM-DD or empty","objectives":["…"]}]}
 \`\`\`
-Optional, only when I report real progress on things the app already has: in "skills", "doneGoals":[{"text":"exact goal text","evidence":"…"}]; in "quests", use an existing quest's exact name with any of "status", "parent" (exact name of another quest, or null), "required" (true/false), "deadline", "addObjectives":[…], "doneObjectives":["exact objective text"]; and "logs":[{"text":"…","tier":"routine|notable|milestone","skills":["Spanish"],"quest":"exact quest name","note":"…","evidence":"…"}] for XP (notable needs a note, milestone needs evidence). Only if I ask for one-tap buttons for my daily routine: "quick":[{"emoji":"🎧","label":"short action","skills":["Spanish"],"quest":"exact quest name","days":["Wed"]}] (days empty = every day; this replaces all buttons). Never invent progress I didn't describe.
+Optional, only when I report real progress on things the app already has: in "skills", "doneGoals":[{"text":"exact goal text","evidence":"…"}]; in "quests", use an existing quest's exact name with any of "status", "parent" (exact name of another quest, or null), "required" (true/false), "deadline", "addObjectives":[…], "doneObjectives":["exact objective text"]; and "logs":[{"text":"…","tier":"routine|notable|milestone|life","skills":["Spanish"],"quest":"exact quest name","note":"…","evidence":"…"}] for XP (notable needs a note, milestone and life need evidence; life = rare life-changing result like a new job or moving country). Only if I ask for one-tap buttons for my daily routine: "quick":[{"emoji":"🎧","label":"short action","skills":["Spanish"],"quest":"exact quest name","days":["Wed"]}] (days empty = every day; this replaces all buttons). Life scale: my character level runs from 1 to 100 (${RANKS.map(([l, t, d]) => `${l} ${t} = ${d}`).join('; ')}). In the "Skills & quests" round, or when I ask, place me on it light-heartedly and honestly from what you learned: "profile":{"startLevel":29,"why":"one short sentence"}. Never invent progress I didn't describe.
 Rules for the code: stat ids are mind, body, craft, social, career. "ladder" is "cefr", "claude", a list like [{"label":"Beginner","desc":"…"}], or null. "weights" use stat ids and must add up to exactly 100. Omit "proven" unless rule 7 is met. Valid JSON only.
 
 WHAT THE APP ALREADY KNOWS ABOUT ME (build on it, don't repeat it):

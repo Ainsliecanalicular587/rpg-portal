@@ -131,7 +131,7 @@ function todayPanel() {
 }
 
 function vHome() {
-  const xp = C.characterXP(db), week = C.xpSince(db, Date.now() - 7 * 864e5), lv = C.characterLevel(xp);
+  const xp = C.characterXP(db), week = C.xpSince(db, Date.now() - 7 * 864e5), lv = C.lifeLevel(db);
   const pending = db.logs.filter(l => l.status === 'pending');
   const maxStat = Math.max(100, ...db.stats.map(s => C.statXP(db, s.id)));
   const active = db.quests.filter(q => q.status === 'Active').sort((a, b) => (a.type === 'Main' ? 0 : 1) - (b.type === 'Main' ? 0 : 1)).slice(0, 3);
@@ -142,7 +142,7 @@ function vHome() {
     <p class="name">${esc(db.settings.name || 'Adventurer')}</p>
     <div class="small b" style="color:var(--mint)">Level ${lv.level} · ${esc(C.levelTitle(lv.level))}</div>
     <div class="bar gold"><i style="width:${lv.pct}%"></i></div>
-    <div class="tiny muted" style="margin-top:4px"><span class="xpsmall">${n0(xp)} XP</span> · ${n0(lv.toNext)} to Level ${lv.level + 1} · +${n0(week)} this week${pending.length ? ` · <span style="color:var(--gold)">${pending.length} awaiting approval</span>` : ''}</div>
+    <div class="tiny muted" style="margin-top:4px"><span class="xpsmall">${n0(lv.total - lv.floor)}/${n0(lv.perLevel)}</span> · ${n0(lv.toNext)} XP to Level ${lv.level + 1} · +${n0(week)} this week${pending.length ? ` · <span style="color:var(--gold)">${pending.length} awaiting approval</span>` : ''}</div>
   </div><span class="chev">›</span></div>
   ${todayPanel()}
   ${pending.length ? `<div class="sec"><h2>Awaiting approval</h2></div><div class="panel tight">${pending.slice(0, 5).map(l => `
@@ -276,7 +276,7 @@ function logSheet(pre = {}) {
     $('#lHint').textContent = t.hint;
     $('#lNoteWrap').hidden = st.tier === 'routine';
     $('#lNote').placeholder = st.tier === 'notable' ? 'Required: one line' : 'Optional';
-    $('#lEvWrap').hidden = st.tier !== 'milestone';
+    $('#lEvWrap').hidden = C.RULES.tiers[st.tier].needs !== 'evidence';
     $('#lPreview').innerHTML = `<span class="xp">+${n0(xp)} XP</span> · ${isAuto ? 'added automatically' : 'you approve it'} · rules v${C.RULES.version}`;
     $('#lActions').innerHTML = isAuto ? `<button class="btn gold full" id="lGo">Log it</button>`
       : `<button class="btn ghost" id="lLater">Save for later</button><button class="btn gold" id="lGo">Approve +${n0(xp)} XP</button>`;
@@ -692,6 +692,9 @@ async function settingsSheet() {
     <label class="check" style="border:0"><input type="checkbox" id="setAuto" ${db.settings.autoApproveRoutine ? 'checked' : ''}><span>Add Routine XP automatically (Notable and Milestone always ask)</span></label>
     <div class="two"><div><label class="l" for="setRusty">"Rusty" after (days)</label><input id="setRusty" type="number" inputmode="numeric" min="7" value="${db.settings.rustyDays}"></div>
     <div><label class="l" for="setCur">Currency label</label><input id="setCur" value="${esc(db.settings.currency)}" maxlength="5" placeholder="e.g. €, $"></div></div>
+    <div class="two"><div><label class="l" for="setStart">Starting level (1–99)</label><input id="setStart" type="number" inputmode="numeric" min="1" max="99" value="${db.settings.startLevel || 1}"></div>
+    <div><label class="l" for="setWhy">Why that level</label><input id="setWhy" value="${esc(db.settings.startReason || '')}" placeholder="One line"></div></div>
+    <p class="hint">Where you stood on the 1–100 life scale when you started. Your XP stacks on top of it.</p>
     <div class="actions"><button class="btn gold" id="setSave">Save settings</button></div>
     <h4>⚡ Today buttons</h4>
     <div class="actions"><button class="btn ghost" onclick="A.quickEdit()">Edit one-tap buttons (${(db.settings.quick || []).length})</button></div>
@@ -718,6 +721,8 @@ async function settingsSheet() {
       db.settings.autoApproveRoutine = $('#setAuto').checked;
       db.settings.rustyDays = Math.max(7, Number(val('setRusty')) || 30);
       db.settings.currency = val('setCur').trim();
+      db.settings.startLevel = Math.min(99, Math.max(1, Math.floor(Number(val('setStart')) || 1)));
+      db.settings.startReason = val('setWhy').trim();
     }, 'Settings saved');
   };
   $('#resetGo').onclick = () => {
@@ -767,26 +772,37 @@ function quickForm(id) {
 
 // ------------------------------------------------------------ profile
 function profileSheet() {
-  const xp = C.characterXP(db), lv = C.characterLevel(xp), av = db.settings.avatar || { id: 'hero', skin: 1 };
+  const xp = C.characterXP(db), lv = C.lifeLevel(db), av = db.settings.avatar || { id: 'hero', skin: 1 };
+  const [, rank, rankDesc] = C.rankOf(lv.level), pc = C.pace(db), T = C.RULES.tiers;
   const maxStat = Math.max(100, ...db.stats.map(s => C.statXP(db, s.id)));
   const proven = db.skills.filter(s => !s.archived && s.proven && s.ladder[s.proven.index]).length;
   const done = db.quests.filter(q => q.status === 'Completed').length;
   const robot = (S.CHARACTERS.find(c => c.id === av.id) || {}).robot;
+  const start = db.settings.startLevel || 1;
+  const curRank = C.rankOf(lv.level)[0];
   openSheet('Your character', `
     <div class="row" style="gap:14px;align-items:center">
       <div class="avatar big">${avatarSVG(88)}</div>
       <div class="grow"><div class="name" style="font-size:22px;font-weight:900">${esc(db.settings.name || 'Adventurer')}</div>
-        <div class="b" style="color:var(--mint)">Level ${lv.level} · ${esc(C.levelTitle(lv.level))}</div>
-        <div class="xpbig" style="font-size:12px">${n0(xp)} XP</div></div>
+        <div class="b" style="color:var(--mint)">Level ${lv.level} · ${esc(rank)}</div>
+        <div class="small muted">${esc(rankDesc)}</div></div>
     </div>
     <div class="bar gold" style="height:12px;margin-top:12px"><i style="width:${lv.pct}%"></i></div>
-    <div class="row small" style="margin-top:6px"><span class="grow muted">Level ${lv.level}: ${n0(lv.floor)} XP</span><b>${n0(lv.toNext)} XP to Level ${lv.level + 1}</b></div>
+    <div class="row small" style="margin-top:6px"><span class="grow"><span class="xpsmall">${n0(lv.total - lv.floor)} / ${n0(lv.perLevel)} XP</span></span><b>${n0(lv.toNext)} XP to Level ${lv.level + 1}</b></div>
+    <div class="panel" style="margin-top:10px;padding:10px 12px">
+      <div class="small"><b>What one level means here:</b> ${n0(lv.perLevel)} XP ≈ ${n0(Math.ceil(lv.perLevel / T.routine.xp))} Routine taps, ${n0(Math.ceil(lv.perLevel / T.milestone.xp))} Milestones, or ${(lv.perLevel / T.life.xp).toFixed(1)} Life events.</div>
+      <div class="small" style="margin-top:6px">${pc.perWeek ? `<b>Your pace:</b> ${n0(pc.perWeek)} XP a week (last 4 weeks), so Level ${lv.level + 1} in about <b>${pc.weeksToNext} week${pc.weeksToNext === 1 ? '' : 's'}</b>.` : 'Log for a week to see your pace.'}</div>
+      <div class="tiny muted" style="margin-top:6px">${start > 1 ? `Started at Level ${start}${db.settings.startReason ? `: ${esc(db.settings.startReason)}` : ''}. ` : ''}${n0(xp)} XP earned in the app.</div>
+    </div>
     <div class="kpis">
       <div><b>🔥 ${C.streak(db)}</b><span>day streak</span></div>
       <div><b>${C.daysThisWeek(db)}/${db.settings.weekTarget || 5}</b><span>days this week</span></div>
       <div><b>${proven}</b><span>proven skills</span></div>
       <div><b>${done}</b><span>quests done</span></div>
     </div>
+    <h4>Life scale</h4>
+    <div class="ladder">${C.RANKS.slice().reverse().map(([l, t, d]) => `<div class="rung ${l === curRank ? 'on' : l < lv.level ? 'past' : ''}"><span class="lv">${l}</span><span class="grow"><b>${esc(t)}</b> <span class="muted">${esc(d)}</span></span>${l === curRank ? `<span class="you">You · ${lv.level}</span>` : ''}</div>`).join('')}</div>
+    <p class="hint">Just for fun: a way to gauge where you stand, not a judgement. Each level needs ${C.CHARACTER_STEP} XP more than the one before, so higher levels take longer.</p>
     <h4>Stats</h4>
     <div class="panel tight">${db.stats.map(s => { const v = C.statXP(db, s.id); return `<div class="item" onclick="A.stat('${s.id}')"><div class="ico">${s.icon}</div><div class="grow">
       <div class="row"><span class="ttl grow">${esc(s.name)}</span><span class="xpsmall">${n0(v)} XP</span></div>
@@ -795,8 +811,7 @@ function profileSheet() {
     <h4>Choose your character</h4>
     <div class="avgrid">${S.CHARACTERS.map(c => `<button class="avpick ${c.id === av.id ? 'on' : ''}" onclick="A.setAvatar('${c.id}')" aria-label="${esc(c.name)}">${S.spriteSVG(c.id, av.skin ?? 1, 52)}<span>${esc(c.name)}</span></button>`).join('')}</div>
     ${robot ? '' : `<label class="l">Skin tone</label><div class="row" style="gap:8px">${S.SKINS.map((k, i) => `<button class="swatch ${i === (av.skin ?? 1) ? 'on' : ''}" style="background:${k.S}" onclick="A.setSkin(${i})" aria-label="${k.name}"></button>`).join('')}</div>`}
-    <p class="hint">Levels: ${C.CHARACTER_STEP} XP for Level 2, then each level needs ${C.CHARACTER_STEP} more than the last. Titles: ${C.LEVEL_TITLES.map(([l, t]) => `${t} (${l})`).join(' · ')}.</p>
-    <div class="actions"><button class="btn ghost" onclick="A.settings()">Edit name & settings</button></div>`, 'profile');
+    <div class="actions"><button class="btn ghost" onclick="A.settings()">Edit name, starting level & settings</button></div>`, 'profile');
 }
 refreshers.profile = () => profileSheet();
 

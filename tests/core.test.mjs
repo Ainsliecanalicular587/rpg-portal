@@ -76,7 +76,7 @@ test('backup round-trip and rejects junk', () => {
 test('XP tiers, auto-approve, approval, rules version', () => {
   const d = seeded(); const g = d.skills[0].id;
   const a = C.addLog(d, { text: 'Anki 20 min', tier: 'routine', skillIds: [g] });
-  assert.equal(a.status, 'approved'); assert.equal(a.xp, 10); assert.equal(a.rulesVersion, 1);
+  assert.equal(a.status, 'approved'); assert.equal(a.xp, 10); assert.equal(a.rulesVersion, C.RULES.version);
   const b = C.addLog(d, { text: 'First phone call in German', tier: 'notable', note: 'Never did a call', skillIds: [g] });
   assert.equal(b.status, 'pending');
   assert.equal(C.characterXP(d), 10);
@@ -194,7 +194,7 @@ test('inventory totals, partial sale, full sale, dispose, revalue, delete', () =
 test('claude prompt includes rules and skill context', () => {
   const d = seeded();
   const p = C.claudePrompt(d, { text: 'Did a mock B2 exam', skillIds: [d.skills[0].id] });
-  assert.match(p, /Rules v1/); assert.match(p, /proven level: B1/); assert.match(p, /mock B2/);
+  assert.match(p, /Rules v2/); assert.match(p, /proven level: B1/); assert.match(p, /mock B2/);
 });
 
 test('assessment: parse tolerates code fences and chatter; rejects junk', () => {
@@ -385,7 +385,7 @@ test('character level: steps grow by 150, titles follow levels', () => {
   assert.deepEqual([0, 149, 150, 449, 450, 900, 1500].map(x => C.characterLevel(x).level), [1, 1, 2, 2, 3, 4, 5]);
   const l = C.characterLevel(200);
   assert.equal(l.next, 450); assert.equal(l.toNext, 250); assert.equal(l.pct, 17);
-  assert.equal(C.levelTitle(1), 'Novice'); assert.equal(C.levelTitle(4), 'Apprentice'); assert.equal(C.levelTitle(25), 'Legend');
+  assert.equal(C.levelTitle(1), 'Wanderer'); assert.equal(C.levelTitle(29), 'Journeyman'); assert.equal(C.levelTitle(30), 'Adept'); assert.equal(C.levelTitle(100), 'Legend');
   assert.deepEqual(C.defaultData().settings.avatar, { id: 'hero', skin: 1 });
   const old = C.defaultData(); delete old.settings.avatar;
   assert.equal(C.migrate(old).settings.avatar.id, 'wizard', 'existing users keep the wizard look');
@@ -413,4 +413,25 @@ test('fresh start has nothing personal; old round names still count as done', ()
   d.assessments = [{ round: 'German' }, { round: 'Claude' }];
   assert.ok(C.roundDone(d, 'Languages') && C.roundDone(d, 'AI tools'));
   assert.match(C.interviewPrompt(d), /Rounds already done: Languages, AI tools/);
+});
+
+test('life scale: starting level, XP stacks on top, Life events skip skills, import sets start', () => {
+  const d = seeded();
+  assert.equal(C.lifeLevel(d).level, 1);
+  const code = { rpgPortalAssessment: 1, round: 'Life scale', profile: { startLevel: 29, why: 'Qualified, multi-skilled, plan to move abroad' } };
+  const plan = C.planAssessment(d, code);
+  assert.equal(plan.changes[0].kind, 'startLevel');
+  C.applyAssessment(d, code, plan.changes);
+  const lv = C.lifeLevel(d);
+  assert.deepEqual([lv.level, lv.total, lv.perLevel, lv.toNext], [29, 60900, 4350, 4350]);
+  assert.equal(C.planAssessment(d, code).changes.length, 0, 're-import changes nothing');
+  assert.match(C.planAssessment(d, { profile: { startLevel: 40 } }).warnings.join(), /why/);
+  const german = d.skills.find(s => s.name === 'German');
+  const l = C.addLog(d, { text: 'Passed the B2 exam', tier: 'life', evidence: 'Certificate', skillIds: [german.id] });
+  assert.equal(l.status, 'pending', 'life events are never auto-added');
+  C.approveLog(d, l.id);
+  assert.equal(C.skillXP(d, german.id), 0, 'life event does not inflate practice level');
+  assert.equal(C.lifeLevel(d).total, 62400);
+  assert.equal(C.characterLevel(10 ** 9, 1).level, 100, 'capped at 100');
+  assert.match(C.interviewPrompt(d), /Starting level on the life scale: 29/);
 });
