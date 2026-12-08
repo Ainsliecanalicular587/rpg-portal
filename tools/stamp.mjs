@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
-const files = ['index.html', 'styles.css', 'app.js', 'core.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const files = ['index.html', 'styles.css', 'app.js', 'core.js', 'sprites.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const h = createHash('sha256');
 for (const f of files) h.update(f).update(readFileSync(join(app, f)));
 const appVersion = readFileSync(join(app, 'core.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];

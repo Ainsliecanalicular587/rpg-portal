@@ -1,4 +1,5 @@
 import * as C from './core.js';
+import * as S from './sprites.js';
 
 // ------------------------------------------------------------ storage
 const mem = new Map();
@@ -30,6 +31,8 @@ const tierLabel = t => (C.RULES.tiers[t] ? C.RULES.tiers[t].label : t === 'legac
 const skillName = id => { const s = db.skills.find(x => x.id === id); return s ? `${s.icon} ${s.name}` : '(removed skill)'; };
 const questOf = id => db.quests.find(q => q.id === id);
 const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+
+const avatarSVG = (px = 64, a = db.settings.avatar || {}) => S.spriteSVG(a.id || 'hero', a.skin ?? 1, px);
 
 function save() {
   try { C.saveTo(store, db); }
@@ -128,18 +131,19 @@ function todayPanel() {
 }
 
 function vHome() {
-  const xp = C.characterXP(db), week = C.xpSince(db, Date.now() - 7 * 864e5);
+  const xp = C.characterXP(db), week = C.xpSince(db, Date.now() - 7 * 864e5), lv = C.characterLevel(xp);
   const pending = db.logs.filter(l => l.status === 'pending');
   const maxStat = Math.max(100, ...db.stats.map(s => C.statXP(db, s.id)));
   const active = db.quests.filter(q => q.status === 'Active').sort((a, b) => (a.type === 'Main' ? 0 : 1) - (b.type === 'Main' ? 0 : 1)).slice(0, 3);
   const skills = db.skills.filter(s => !s.archived);
   const recent = db.logs.filter(l => l.status !== 'voided').slice(0, 5);
   return `${banners(true)}
-  <div class="panel hero"><div class="avatar" onclick="A.settings()">🧙</div><div class="grow">
+  <div class="panel hero" onclick="A.profile()" role="button" aria-label="Open your profile"><div class="avatar">${avatarSVG(56)}</div><div class="grow">
     <p class="name">${esc(db.settings.name || 'Adventurer')}</p>
-    <div class="xpbig">${n0(xp)} XP</div>
-    <div class="small muted">+${n0(week)} this week${pending.length ? ` · <span style="color:var(--gold)">${pending.length} awaiting approval</span>` : ''}</div>
-  </div></div>
+    <div class="small b" style="color:var(--mint)">Level ${lv.level} · ${esc(C.levelTitle(lv.level))}</div>
+    <div class="bar gold"><i style="width:${lv.pct}%"></i></div>
+    <div class="tiny muted" style="margin-top:4px"><span class="xpsmall">${n0(xp)} XP</span> · ${n0(lv.toNext)} to Level ${lv.level + 1} · +${n0(week)} this week${pending.length ? ` · <span style="color:var(--gold)">${pending.length} awaiting approval</span>` : ''}</div>
+  </div><span class="chev">›</span></div>
   ${todayPanel()}
   ${pending.length ? `<div class="sec"><h2>Awaiting approval</h2></div><div class="panel tight">${pending.slice(0, 5).map(l => `
     <div class="item"><div class="grow" onclick="A.logDetail('${l.id}')"><div class="ttl ellip">${esc(l.text)}</div><div class="tiny muted">${esc(tierLabel(l.tier))} · +${l.xp} XP</div></div>
@@ -761,6 +765,41 @@ function quickForm(id) {
   if (id) $('#bDel').onclick = () => { if (!confirm(`Delete the "${b.label}" button? Its past logs stay.`)) return; if (act(() => { db.settings.quick = db.settings.quick.filter(x => x.id !== id); }, 'Button deleted', true)) quickEditSheet(); };
 }
 
+// ------------------------------------------------------------ profile
+function profileSheet() {
+  const xp = C.characterXP(db), lv = C.characterLevel(xp), av = db.settings.avatar || { id: 'hero', skin: 1 };
+  const maxStat = Math.max(100, ...db.stats.map(s => C.statXP(db, s.id)));
+  const proven = db.skills.filter(s => !s.archived && s.proven && s.ladder[s.proven.index]).length;
+  const done = db.quests.filter(q => q.status === 'Completed').length;
+  const robot = (S.CHARACTERS.find(c => c.id === av.id) || {}).robot;
+  openSheet('Your character', `
+    <div class="row" style="gap:14px;align-items:center">
+      <div class="avatar big">${avatarSVG(88)}</div>
+      <div class="grow"><div class="name" style="font-size:22px;font-weight:900">${esc(db.settings.name || 'Adventurer')}</div>
+        <div class="b" style="color:var(--mint)">Level ${lv.level} · ${esc(C.levelTitle(lv.level))}</div>
+        <div class="xpbig" style="font-size:12px">${n0(xp)} XP</div></div>
+    </div>
+    <div class="bar gold" style="height:12px;margin-top:12px"><i style="width:${lv.pct}%"></i></div>
+    <div class="row small" style="margin-top:6px"><span class="grow muted">Level ${lv.level}: ${n0(lv.floor)} XP</span><b>${n0(lv.toNext)} XP to Level ${lv.level + 1}</b></div>
+    <div class="kpis">
+      <div><b>🔥 ${C.streak(db)}</b><span>day streak</span></div>
+      <div><b>${C.daysThisWeek(db)}/${db.settings.weekTarget || 5}</b><span>days this week</span></div>
+      <div><b>${proven}</b><span>proven skills</span></div>
+      <div><b>${done}</b><span>quests done</span></div>
+    </div>
+    <h4>Stats</h4>
+    <div class="panel tight">${db.stats.map(s => { const v = C.statXP(db, s.id); return `<div class="item" onclick="A.stat('${s.id}')"><div class="ico">${s.icon}</div><div class="grow">
+      <div class="row"><span class="ttl grow">${esc(s.name)}</span><span class="xpsmall">${n0(v)} XP</span></div>
+      <div class="bar"><i style="width:${Math.round((v / maxStat) * 100)}%"></i></div>
+      <div class="tiny muted clamp2" style="margin-top:4px">${esc(s.note)}</div>${s.confidence && s.confidence !== 'Not assessed' ? `<span class="tag dim">${esc(s.confidence)} confidence</span>` : ''}</div><span class="chev">›</span></div>`; }).join('')}</div>
+    <h4>Choose your character</h4>
+    <div class="avgrid">${S.CHARACTERS.map(c => `<button class="avpick ${c.id === av.id ? 'on' : ''}" onclick="A.setAvatar('${c.id}')" aria-label="${esc(c.name)}">${S.spriteSVG(c.id, av.skin ?? 1, 52)}<span>${esc(c.name)}</span></button>`).join('')}</div>
+    ${robot ? '' : `<label class="l">Skin tone</label><div class="row" style="gap:8px">${S.SKINS.map((k, i) => `<button class="swatch ${i === (av.skin ?? 1) ? 'on' : ''}" style="background:${k.S}" onclick="A.setSkin(${i})" aria-label="${k.name}"></button>`).join('')}</div>`}
+    <p class="hint">Levels: ${C.CHARACTER_STEP} XP for Level 2, then each level needs ${C.CHARACTER_STEP} more than the last. Titles: ${C.LEVEL_TITLES.map(([l, t]) => `${t} (${l})`).join(' · ')}.</p>
+    <div class="actions"><button class="btn ghost" onclick="A.settings()">Edit name & settings</button></div>`, 'profile');
+}
+refreshers.profile = () => profileSheet();
+
 // ------------------------------------------------------------ actions (called from markup)
 const A = {
   go: r => { route = r; closeSheet(); render(); window.scrollTo(0, 0); },
@@ -816,6 +855,9 @@ const A = {
   },
   quickEdit: quickEditSheet, quickForm: id => quickForm(id),
   quickUp: id => { const qs = db.settings.quick, i = qs.findIndex(x => x.id === id); if (i > 0) act(() => { [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]]; }); },
+  profile: profileSheet,
+  setAvatar: id => act(() => { db.settings.avatar = { ...(db.settings.avatar || { skin: 1 }), id }; }),
+  setSkin: i => act(() => { db.settings.avatar = { ...(db.settings.avatar || { id: 'hero' }), skin: i }; }),
   update: () => { if (updateWorker) updateWorker.postMessage('skipWaiting'); else location.reload(); },
 };
 window.A = A;

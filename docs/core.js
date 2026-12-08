@@ -2,7 +2,7 @@
 // Everything that can be derived (skill XP, stat XP, quest progress, totals) is
 // computed from records, never stored, so numbers can't drift out of sync.
 
-export const APP_VERSION = '0.7.0';
+export const APP_VERSION = '0.8.0';
 export const SCHEMA = 1;
 export const STORAGE_KEY = 'rpgPortal';
 export const PREV_KEY = 'rpgPortal.prev';
@@ -68,7 +68,7 @@ export function defaultData() {
   };
   return {
     app: 'rpg-portal', schema: SCHEMA, createdAt: t, updatedAt: t,
-    settings: { name: '', currency: 'DH', autoApproveRoutine: true, rustyDays: 30, lastBackupAt: null, quick: [], weekTarget: 5 },
+    settings: { name: '', currency: 'DH', autoApproveRoutine: true, rustyDays: 30, lastBackupAt: null, quick: [], weekTarget: 5, avatar: { id: 'hero', skin: 1 } },
     stats, skills: [], quests: [q], logs: [], assessments: [],
     inventory: { cash: 0, items: [], tx: [] },
   };
@@ -95,6 +95,7 @@ export function migrate(d) {
     for (const st of d.stats || []) if (!Array.isArray(st.history)) st.history = [];
     if (d.settings && !Array.isArray(d.settings.quick)) d.settings.quick = [];
     if (d.settings && !Number.isFinite(d.settings.weekTarget)) d.settings.weekTarget = 5;
+    if (d.settings && !d.settings.avatar) d.settings.avatar = { id: 'wizard', skin: 1 }; // the old 🧙
     // future: if (d.schema === 1) { ...; d.schema = 2 }
     return d;
   }
@@ -260,6 +261,17 @@ export function practiceLevel(xp) {
   const next = need + RULES.practiceStep * lvl;
   return { level: lvl, floor: need, next, pct: Math.round(((xp - need) / (next - need)) * 100) };
 }
+
+// Character level: all your XP together, so the steps are bigger (L2 at 150, L3 at 450, L4 at 900, L5 at 1,500 …).
+export const CHARACTER_STEP = 150;
+export function characterLevel(xp) {
+  let lvl = 1, need = 0;
+  while (xp >= need + CHARACTER_STEP * lvl) { need += CHARACTER_STEP * lvl; lvl++; }
+  const next = need + CHARACTER_STEP * lvl;
+  return { level: lvl, floor: need, next, toNext: next - xp, pct: Math.round(((xp - need) / (next - need)) * 100) };
+}
+export const LEVEL_TITLES = [[1, 'Novice'], [3, 'Apprentice'], [5, 'Journeyman'], [8, 'Adept'], [12, 'Expert'], [16, 'Master'], [20, 'Legend']];
+export const levelTitle = lvl => LEVEL_TITLES.filter(([l]) => lvl >= l).pop()[1];
 
 export function statXP(data, statId) {
   return Math.round(data.skills.filter(s => !s.archived).reduce((a, s) => a + skillXP(data, s.id) * (num(s.weights[statId]) / 100), 0));

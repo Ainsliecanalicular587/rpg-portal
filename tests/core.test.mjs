@@ -380,3 +380,27 @@ test('older data gets empty buttons and a weekly target', () => {
   assert.deepEqual(m.settings.quick, []);
   assert.equal(m.settings.weekTarget, 5);
 });
+
+test('character level: steps grow by 150, titles follow levels', () => {
+  assert.deepEqual([0, 149, 150, 449, 450, 900, 1500].map(x => C.characterLevel(x).level), [1, 1, 2, 2, 3, 4, 5]);
+  const l = C.characterLevel(200);
+  assert.equal(l.next, 450); assert.equal(l.toNext, 250); assert.equal(l.pct, 17);
+  assert.equal(C.levelTitle(1), 'Novice'); assert.equal(C.levelTitle(4), 'Apprentice'); assert.equal(C.levelTitle(25), 'Legend');
+  assert.deepEqual(C.defaultData().settings.avatar, { id: 'hero', skin: 1 });
+  const old = C.defaultData(); delete old.settings.avatar;
+  assert.equal(C.migrate(old).settings.avatar.id, 'wizard', 'existing users keep the wizard look');
+});
+
+test('pixel characters: every sprite is 16×16 and uses only known colours', async () => {
+  const S = await import('../docs/sprites.js');
+  for (const ch of S.CHARACTERS) {
+    const g = S.grid(ch.id);
+    assert.equal(g.length, 16, ch.id);
+    for (const r of g) assert.equal(r.length, 16, ch.id);
+    const svg = S.spriteSVG(ch.id, 0);
+    assert.ok(!svg.includes('undefined'), ch.id);
+    const used = new Set(g.join('').replace(/\./g, ''));
+    for (const p of used) assert.ok('KEcmDWwYRSs'.includes(p) || p in ch.colors, `${ch.id} uses unknown colour ${p}`);
+  }
+  assert.equal(new Set(S.CHARACTERS.map(c => c.id)).size, S.CHARACTERS.length);
+});

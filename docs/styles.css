@@ -31,7 +31,9 @@ main{padding:14px max(14px,env(safe-area-inset-right)) 14px max(14px,env(safe-ar
 
 /* hero */
 .hero{display:flex;gap:14px;align-items:center}
-.avatar{width:64px;height:64px;flex:none;border:3px solid #e9f0ff;border-radius:12px;background:linear-gradient(135deg,#88b8ff,#715bd2);display:grid;place-items:center;font-size:32px;box-shadow:inset -5px -5px #0003}
+.avatar{width:64px;height:64px;flex:none;border:3px solid #e9f0ff;border-radius:12px;background:linear-gradient(135deg,#88b8ff,#715bd2);display:grid;place-items:center;font-size:32px;box-shadow:inset -5px -5px #0003;overflow:hidden}
+.avatar.big{width:100px;height:100px}
+.hero{cursor:pointer}.hero .bar{max-width:260px}
 .hero .name{font-size:22px;font-weight:900;margin:0}
 .xpbig{font:14px var(--pixel);color:var(--gold);margin-top:6px}
 
@@ -144,3 +146,12 @@ table.rules{width:100%;border-collapse:collapse;font-size:14px}table.rules td{pa
 .qbtn .qe{font-size:24px;line-height:1.1}.qbtn .ql{font-size:12px;font-weight:800;line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .qbtn.done{border-color:var(--mint);background:#173a33}.qbtn.done .qe{color:var(--mint);font-weight:900}
 .qbtn:active{transform:translateY(2px);box-shadow:none}
+.xpsmall{font:9px var(--pixel);color:var(--gold)}
+.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px}
+.kpis div{background:#0f172a;border:2px solid #394d73;border-radius:11px;padding:8px 4px;text-align:center}
+.kpis b{display:block;font-size:16px}.kpis span{font-size:10px;color:var(--muted);font-weight:700}
+.avgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.avpick{background:linear-gradient(135deg,#88b8ff55,#715bd255);border:2px solid #394d73;border-radius:12px;padding:6px 2px 4px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+.avpick span{font-size:11px;font-weight:800}.avpick.on{border-color:var(--gold);background:linear-gradient(135deg,#88b8ff,#715bd2)}
+.swatch{width:40px;height:40px;border-radius:10px;border:3px solid #394d73;cursor:pointer}.swatch.on{border-color:var(--gold)}
