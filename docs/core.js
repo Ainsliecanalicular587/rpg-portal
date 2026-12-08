@@ -2,7 +2,7 @@
 // Everything that can be derived (skill XP, stat XP, quest progress, totals) is
 // computed from records, never stored, so numbers can't drift out of sync.
 
-export const APP_VERSION = '0.6.0';
+export const APP_VERSION = '0.7.0';
 export const SCHEMA = 1;
 export const STORAGE_KEY = 'rpgPortal';
 export const PREV_KEY = 'rpgPortal.prev';
@@ -68,7 +68,7 @@ export function defaultData() {
   };
   return {
     app: 'rpg-portal', schema: SCHEMA, createdAt: t, updatedAt: t,
-    settings: { name: '', currency: 'DH', autoApproveRoutine: true, rustyDays: 30, lastBackupAt: null },
+    settings: { name: '', currency: 'DH', autoApproveRoutine: true, rustyDays: 30, lastBackupAt: null, quick: [], weekTarget: 5 },
     stats, skills: [], quests: [q], logs: [], assessments: [],
     inventory: { cash: 0, items: [], tx: [] },
   };
@@ -93,6 +93,8 @@ export function migrate(d) {
     // schema 1 is current; fields added later in schema 1 get defaults here.
     if (!Array.isArray(d.assessments)) d.assessments = [];
     for (const st of d.stats || []) if (!Array.isArray(st.history)) st.history = [];
+    if (d.settings && !Array.isArray(d.settings.quick)) d.settings.quick = [];
+    if (d.settings && !Number.isFinite(d.settings.weekTarget)) d.settings.weekTarget = 5;
     // future: if (d.schema === 1) { ...; d.schema = 2 }
     return d;
   }
@@ -217,6 +219,7 @@ export function addLog(data, draft, { approveNow = false } = {}) {
     reason: xp === defXP ? `${RULES.tiers[tier].label} = ${defXP} XP (rules v${RULES.version})` : `Custom ${xp} XP: ${draft.reason}`,
     corrections: [], kind: draft.kind || 'activity',
   };
+  if (draft.quickId) log.quickId = draft.quickId;
   data.logs.unshift(log);
   return log;
 }
@@ -415,6 +418,65 @@ export function claudePrompt(data, draft) {
 }
 
 // ---------------------------------------------------------------- assessment (voice interview → import)
+
+// ---------------------------------------------------------------- Today panel (one-tap logs)
+// A button: { id, emoji, label, skillIds, questId, days } — days are 0 (Sun) to 6 (Sat); empty = every day.
+export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const localDay = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const live = l => l.status === 'approved' || l.status === 'pending';
+
+export function cleanButton(data, b) {
+  const days = [...new Set((b.days || []).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
+  return {
+    id: b.id || uid(), emoji: String(b.emoji || '✅').trim().slice(0, 8) || '✅', label: String(b.label || '').trim().slice(0, 40),
+    skillIds: (b.skillIds || []).filter(id => data.skills.some(s => s.id === id)),
+    questId: b.questId && data.quests.some(q => q.id === b.questId) ? b.questId : null,
+    days: days.length === 7 ? [] : days,
+  };
+}
+export function quickLogToday(data, buttonId, at = Date.now()) {
+  const today = localDay(at);
+  return data.logs.find(l => l.quickId === buttonId && live(l) && localDay(l.date) === today) || null;
+}
+// Buttons shown today, each with today's log (or null).
+export function quickToday(data, at = Date.now()) {
+  const wd = new Date(at).getDay();
+  return (data.settings.quick || []).filter(b => !b.days.length || b.days.includes(wd)).map(b => ({ ...b, log: quickLogToday(data, b.id, at) }));
+}
+// Tap: log it once for today, or undo today's log (kept in history as removed).
+export function quickTap(data, buttonId, at = Date.now()) {
+  const b = (data.settings.quick || []).find(x => x.id === buttonId);
+  if (!b) throw new Error('That button no longer exists.');
+  const done = quickLogToday(data, buttonId, at);
+  if (done) { voidLog(data, done.id, 'Undone on the Today panel'); return { undone: true, log: done }; }
+  const log = addLog(data, {
+    text: b.label, tier: 'routine', date: new Date(at).toISOString(), kind: 'quick', quickId: b.id,
+    skillIds: b.skillIds.filter(id => data.skills.some(s => s.id === id)),
+    questId: b.questId && data.quests.some(q => q.id === b.questId) ? b.questId : null,
+  }, { approveNow: true });
+  return { undone: false, log };
+}
+const loggedDays = data => new Set(data.logs.filter(l => l.status === 'approved').map(l => localDay(l.date)));
+// Days in a row with at least one counted log. Today only adds to it; not logging yet today doesn't break it.
+export function streak(data, at = Date.now()) {
+  const days = loggedDays(data);
+  const d = new Date(at); d.setHours(12, 0, 0, 0);
+  if (!days.has(localDay(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (days.has(localDay(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+// Days with a counted log this week (Monday to today).
+export function daysThisWeek(data, at = Date.now()) {
+  const days = loggedDays(data);
+  const d = new Date(at); d.setHours(12, 0, 0, 0);
+  const back = (d.getDay() + 6) % 7;
+  let n = 0;
+  for (let i = 0; i <= back; i++) { if (days.has(localDay(d))) n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+const dayIndex = v => { if (Number.isInteger(v)) return v; const i = DAY_NAMES.findIndex(n => norm(v).startsWith(n.toLowerCase())); return i; };
+
 export const CONFIDENCE = ['Not assessed', 'Low', 'Moderate', 'High'];
 export const ASSESSMENT_ROUNDS = ['Start', 'Mind', 'Body', 'Craft', 'Social', 'Career', 'German', 'Claude', 'Skills & quests'];
 
@@ -568,13 +630,30 @@ export function planAssessment(data, a) {
     if (findDuplicate(data, { text: draft.text, skillIds: known })) { warnings.push(`XP entry "${draft.text}" looks like one already logged, so it was skipped.`); continue; }
     add({ kind: 'log', label: `XP: ${RULES.tiers[tier].label} +${RULES.tiers[tier].xp}`, after: `${draft.text}${draft.skillNames.length ? ' · ' + draft.skillNames.join(', ') : ''}${draft.questName ? ' · quest: ' + draft.questName : ''}`, draft });
   }
+
+  if (Array.isArray(a.quick)) {
+    const buttons = [];
+    for (const b of a.quick) {
+      const label = String(b.label || '').trim();
+      if (!label) continue;
+      const skillNames = (b.skills || []).map(String);
+      const unknown = skillNames.filter(n => !data.skills.some(s => norm(s.name) === norm(n)) && !(a.skills || []).some(s => norm(s.name) === norm(n)));
+      if (unknown.length) warnings.push(`Button "${label}": unknown skill ${unknown.join(', ')} left out.`);
+      const questName = b.quest ? String(b.quest) : null;
+      if (questName && !data.quests.some(q => norm(q.name) === norm(questName)) && !(a.quests || []).some(q => norm(q.name) === norm(questName))) warnings.push(`Button "${label}": quest "${questName}" not found, so it is left out.`);
+      const days = (b.days || []).map(dayIndex).filter(i => i >= 0 && i <= 6);
+      buttons.push({ emoji: String(b.emoji || '✅'), label, skillNames: skillNames.filter(n => !unknown.includes(n)), questName, days });
+    }
+    const same = JSON.stringify(buttons.map(b => [b.emoji, b.label])) === JSON.stringify((data.settings.quick || []).map(b => [b.emoji, b.label]));
+    if (buttons.length && !same) add({ kind: 'quick', label: 'Today buttons', before: `${(data.settings.quick || []).length} button(s)`, after: buttons.map(b => `${b.emoji} ${b.label}${b.days.length && b.days.length < 7 ? ` (${b.days.map(i => DAY_NAMES[i]).join(', ')})` : ''}`).join(' · '), buttons });
+  }
   return { changes, warnings };
 }
 
 // Applies the chosen changes and records the assessment in history.
 export function applyAssessment(data, a, chosen) {
   const t = nowISO();
-  for (const c of chosen) {
+  for (const c of [...chosen].sort((x, y) => (x.kind === 'quick') - (y.kind === 'quick'))) {
     if (c.kind === 'name') data.settings.name = c.after;
     else if (c.kind === 'stat') {
       const st = data.stats.find(x => x.id === c.statId);
@@ -617,6 +696,16 @@ export function applyAssessment(data, a, chosen) {
       if (s.deadline !== undefined) q.deadline = s.deadline;
       if (s.status === 'Completed') { try { completeQuest(data, q.id); } catch { /* blocked: leave status */ } }
       else if (s.status) { q.status = s.status; if (s.status !== 'Completed') q.completedAt = null; }
+    }
+    else if (c.kind === 'quick') {
+      // runs after skills and quests in the same code exist; buttons with the same label keep their id (and today's taps)
+      const old = data.settings.quick || [];
+      data.settings.quick = c.buttons.map(b => {
+        const prev = old.find(o => norm(o.label) === norm(b.label));
+        const q = b.questName ? data.quests.find(x => norm(x.name) === norm(b.questName)) : null;
+        return cleanButton(data, { id: prev && prev.id, emoji: b.emoji, label: b.label, days: b.days, questId: q && q.id,
+          skillIds: b.skillNames.map(n => data.skills.find(s => norm(s.name) === norm(n))).filter(Boolean).map(s => s.id) });
+      });
     }
     else if (c.kind === 'log') {
       const d = c.draft;
@@ -671,7 +760,7 @@ When I type CODE: reply with ONLY one code block in exactly this JSON shape. Inc
  "skills":[{"name":"Spanish","icon":"🇪🇸","ladder":"cefr","proven":{"level":"A2","evidence":"A2 exam certificate 2024"},"weights":{"social":70,"mind":30},"goals":["Pass a B1 exam"]}],
  "quests":[{"name":"…","type":"Main|Side","status":"Active|Planned","description":"what done looks like","deadline":"YYYY-MM-DD or empty","objectives":["…"]}]}
 \`\`\`
-Optional, only when I report real progress on things the app already has: in "skills", "doneGoals":[{"text":"exact goal text","evidence":"…"}]; in "quests", use an existing quest's exact name with any of "status", "parent" (exact name of another quest, or null), "required" (true/false), "deadline", "addObjectives":[…], "doneObjectives":["exact objective text"]; and "logs":[{"text":"…","tier":"routine|notable|milestone","skills":["German"],"quest":"exact quest name","note":"…","evidence":"…"}] for XP (notable needs a note, milestone needs evidence). Never invent progress I didn't describe.
+Optional, only when I report real progress on things the app already has: in "skills", "doneGoals":[{"text":"exact goal text","evidence":"…"}]; in "quests", use an existing quest's exact name with any of "status", "parent" (exact name of another quest, or null), "required" (true/false), "deadline", "addObjectives":[…], "doneObjectives":["exact objective text"]; and "logs":[{"text":"…","tier":"routine|notable|milestone","skills":["German"],"quest":"exact quest name","note":"…","evidence":"…"}] for XP (notable needs a note, milestone needs evidence). Only if I ask for one-tap buttons for my daily routine: "quick":[{"emoji":"🎧","label":"short action","skills":["German"],"quest":"exact quest name","days":["Wed"]}] (days empty = every day; this replaces all buttons). Never invent progress I didn't describe.
 Rules for the code: stat ids are mind, body, craft, social, career. "ladder" is "cefr", "claude", a list like [{"label":"Beginner","desc":"…"}], or null. "weights" use stat ids and must add up to exactly 100. Omit "proven" unless rule 7 is met. Valid JSON only.
 
 WHAT THE APP ALREADY KNOWS ABOUT ME (build on it, don't repeat it):

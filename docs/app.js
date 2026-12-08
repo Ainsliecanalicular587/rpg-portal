@@ -113,6 +113,20 @@ function logRow(l) {
     <div class="tiny muted">${day(l.date)} · ${esc(tierLabel(l.tier))}${l.skillIds.length ? ' · ' + l.skillIds.map(skillName).map(esc).join(', ') : ''}</div>${st}${l.corrections.length && l.status !== 'voided' ? '<span class="tag dim">Corrected</span>' : ''}</div>${xp}</div>`;
 }
 
+
+function todayPanel() {
+  const btns = C.quickToday(db);
+  const st = C.streak(db), wk = C.daysThisWeek(db), target = db.settings.weekTarget || 5;
+  const date = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  if (!(db.settings.quick || []).length) return (db.assessments || []).length ? `<div class="panel today"><div class="row"><b class="grow">⚡ Today</b><button class="btn ghost sm" onclick="A.quickEdit()">Set up one-tap buttons</button></div></div>` : '';
+  return `<div class="panel today">
+    <div class="row"><span class="tdate grow">Today · ${esc(date)}</span><span class="small b" style="color:var(--gold)">${st ? `🔥 ${st}-day streak` : 'Start a streak today'}</span></div>
+    <div class="qgrid">${btns.map(b => `<button class="qbtn ${b.log ? 'done' : ''}" onclick="A.quick('${b.id}')" aria-pressed="${!!b.log}"><span class="qe">${b.log ? '✓' : esc(b.emoji)}</span><span class="ql">${esc(b.label)}</span></button>`).join('') || '<div class="small muted">No buttons for today.</div>'}</div>
+    <div class="row small" style="margin-top:10px"><span class="grow muted">This week: <b style="color:var(--ink)">${wk}/${target}</b> days</span><button class="link" style="background:none;border:0;color:var(--blue);font-weight:800;cursor:pointer" onclick="A.quickEdit()">Edit buttons</button></div>
+    <div class="bar gold"><i style="width:${Math.min(100, Math.round(wk / target * 100))}%"></i></div>
+  </div>`;
+}
+
 function vHome() {
   const xp = C.characterXP(db), week = C.xpSince(db, Date.now() - 7 * 864e5);
   const pending = db.logs.filter(l => l.status === 'pending');
@@ -126,6 +140,7 @@ function vHome() {
     <div class="xpbig">${n0(xp)} XP</div>
     <div class="small muted">+${n0(week)} this week${pending.length ? ` · <span style="color:var(--gold)">${pending.length} awaiting approval</span>` : ''}</div>
   </div></div>
+  ${todayPanel()}
   ${pending.length ? `<div class="sec"><h2>Awaiting approval</h2></div><div class="panel tight">${pending.slice(0, 5).map(l => `
     <div class="item"><div class="grow" onclick="A.logDetail('${l.id}')"><div class="ttl ellip">${esc(l.text)}</div><div class="tiny muted">${esc(tierLabel(l.tier))} · +${l.xp} XP</div></div>
     <button class="btn gold sm" onclick="A.approve('${l.id}')">Approve</button></div>`).join('')}</div>` : ''}
@@ -674,6 +689,8 @@ async function settingsSheet() {
     <div class="two"><div><label class="l" for="setRusty">"Rusty" after (days)</label><input id="setRusty" type="number" inputmode="numeric" min="7" value="${db.settings.rustyDays}"></div>
     <div><label class="l" for="setCur">Currency label</label><input id="setCur" value="${esc(db.settings.currency)}" maxlength="5"></div></div>
     <div class="actions"><button class="btn gold" id="setSave">Save settings</button></div>
+    <h4>⚡ Today buttons</h4>
+    <div class="actions"><button class="btn ghost" onclick="A.quickEdit()">Edit one-tap buttons (${(db.settings.quick || []).length})</button></div>
     <h4>🎙 Assessment</h4>
     <p class="small">Voice interview with the Claude app, in short rounds: ${C.ASSESSMENT_ROUNDS.map(r => (db.assessments || []).some(a => a.round === r) ? `<b style="color:var(--mint)">✓ ${esc(r)}</b>` : esc(r)).join(' · ')}</p>
     <div class="actions"><button class="btn gold" onclick="A.copyInterview()">Copy prompt</button><button class="btn ghost" onclick="A.importAssessment()">Import code</button></div>
@@ -704,6 +721,44 @@ async function settingsSheet() {
     try { store.setItem('rpgPortal.beforeReset', JSON.stringify(db)); } catch {}
     db = C.defaultData(); save(); closeSheet(); route = 'home'; render(); toast('Started fresh');
   };
+}
+
+// ------------------------------------------------------------ Today buttons editor
+function quickEditSheet() {
+  const qs = db.settings.quick || [];
+  openSheet('⚡ Today buttons', `
+    <p class="small muted">One tap logs a Routine entry (+${C.RULES.tiers.routine.xp} XP) for today. Tap again to undo.</p>
+    <div class="panel tight">${qs.length ? qs.map((b, i) => `<div class="item" onclick="A.quickForm('${b.id}')"><div class="ico">${esc(b.emoji)}</div><div class="grow"><div class="ttl">${esc(b.label)}</div>
+      <div class="tiny muted">${b.days.length ? b.days.map(d => C.DAY_NAMES[d]).join(', ') : 'Every day'}${b.skillIds.length ? ' · ' + b.skillIds.map(skillName).map(esc).join(', ') : ''}${b.questId && questOf(b.questId) ? ' · ' + esc(questOf(b.questId).name) : ''}</div></div>
+      ${i ? `<button class="iconbtn" style="width:36px;height:36px;font-size:15px" onclick="event.stopPropagation();A.quickUp('${b.id}')" aria-label="Move up">↑</button>` : ''}<span class="chev">›</span></div>`).join('') : '<div class="empty" style="margin:10px 0">No buttons yet.</div>'}</div>
+    <div class="actions"><button class="btn gold" onclick="A.quickForm()">＋ Add button</button></div>
+    <label class="l" for="qTarget">Weekly target (days with at least one log)</label>
+    <div class="row"><input id="qTarget" type="number" inputmode="numeric" min="1" max="7" value="${db.settings.weekTarget || 5}" style="width:90px"><button class="btn ghost sm" id="qTargetSave">Save</button></div>`, 'quick');
+  $('#qTargetSave').onclick = () => act(() => { db.settings.weekTarget = Math.min(7, Math.max(1, Number(val('qTarget')) || 5)); }, 'Weekly target saved');
+}
+refreshers.quick = () => quickEditSheet();
+
+function quickForm(id) {
+  const b = (db.settings.quick || []).find(x => x.id === id) || { emoji: '', label: '', skillIds: [], questId: null, days: [] };
+  const skills = db.skills.filter(s => !s.archived || b.skillIds.includes(s.id));
+  const quests = db.quests.filter(q => q.status === 'Active' || q.status === 'Planned' || q.id === b.questId);
+  openSheet(id ? 'Edit button' : 'New button', `
+    <div class="two" style="grid-template-columns:80px 1fr"><div><label class="l" for="bEmoji">Icon</label><input id="bEmoji" value="${esc(b.emoji)}" placeholder="🎧" maxlength="8" style="text-align:center;font-size:22px;padding:7px"></div>
+    <div><label class="l" for="bLabel">What you do</label><input id="bLabel" value="${esc(b.label)}" maxlength="40" placeholder="e.g. Vocab review"></div></div>
+    ${skills.length ? `<label class="l">Skills</label><div class="chips" id="bSkills">${skills.map(s => `<button type="button" class="chip ${b.skillIds.includes(s.id) ? 'on' : ''}" data-id="${s.id}">${esc(s.icon)} ${esc(s.name)}</button>`).join('')}</div>` : ''}
+    ${quests.length ? `<label class="l" for="bQuest">Quest (optional)</label><select id="bQuest"><option value="">None</option>${quests.map(q => `<option value="${q.id}" ${q.id === b.questId ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}</select>` : ''}
+    <label class="l">Show on (none = every day)</label><div class="chips" id="bDays">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" class="chip ${b.days.includes(d) ? 'on' : ''}" data-d="${d}">${C.DAY_NAMES[d]}</button>`).join('')}</div>
+    <div class="err" id="bErr"></div>
+    <div class="actions">${id ? `<button class="btn danger" id="bDel">Delete</button>` : ''}<button class="btn gold" id="bSave">Save button</button></div>`, 'quickForm');
+  document.querySelectorAll('#bSkills .chip, #bDays .chip').forEach(c => (c.onclick = () => c.classList.toggle('on')));
+  $('#bSave').onclick = () => {
+    const label = val('bLabel').trim();
+    if (!label) { $('#bErr').textContent = 'Name the action.'; return; }
+    const nb = C.cleanButton(db, { id: id || undefined, emoji: val('bEmoji').trim(), label, questId: val('bQuest') || null,
+      skillIds: [...document.querySelectorAll('#bSkills .chip.on')].map(c => c.dataset.id), days: [...document.querySelectorAll('#bDays .chip.on')].map(c => Number(c.dataset.d)) });
+    if (act(() => { const qs = db.settings.quick; const i = qs.findIndex(x => x.id === nb.id); if (i >= 0) qs[i] = nb; else qs.push(nb); }, 'Button saved')) quickEditSheet();
+  };
+  if (id) $('#bDel').onclick = () => { if (!confirm(`Delete the "${b.label}" button? Its past logs stay.`)) return; if (act(() => { db.settings.quick = db.settings.quick.filter(x => x.id !== id); }, 'Button deleted', true)) quickEditSheet(); };
 }
 
 // ------------------------------------------------------------ actions (called from markup)
@@ -753,6 +808,14 @@ const A = {
   settings: settingsSheet, exportBackup, restore: restorePick,
   copyInterview, importAssessment: () => importSheet(),
   dismissProblem: () => { loadProblem = ''; render(); },
+  quick: id => {
+    const r = act(() => C.quickTap(db, id));
+    if (!r) return;
+    navigator.vibrate?.(15);
+    toast(r.undone ? `Undone: ${r.log.text}` : `+${r.log.xp} XP · ${r.log.text}`);
+  },
+  quickEdit: quickEditSheet, quickForm: id => quickForm(id),
+  quickUp: id => { const qs = db.settings.quick, i = qs.findIndex(x => x.id === id); if (i > 0) act(() => { [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]]; }); },
   update: () => { if (updateWorker) updateWorker.postMessage('skipWaiting'); else location.reload(); },
 };
 window.A = A;

@@ -317,3 +317,66 @@ test('import v2: completing a quest with an unfinished required sub-quest is ref
   C.applyAssessment(d, {}, r.changes);
   assert.equal(d.quests.find(q => q.id === 'p').status, 'Completed');
 });
+
+test('today buttons: import, one tap per day, undo, day filter, re-import keeps ids', () => {
+  const d = seeded();
+  const code = { rpgPortalAssessment: 1, round: 'Buttons', quick: [
+    { emoji: '🎧', label: 'German listening', skills: ['German'], quest: 'Pass B2' },
+    { emoji: '🗣', label: 'German conversation', skills: ['German', 'Nope'], days: ['Wed'] },
+  ] };
+  const plan = C.planAssessment(d, code);
+  assert.equal(plan.changes.length, 1);
+  assert.match(plan.warnings.join(), /Nope/);
+  C.applyAssessment(d, code, plan.changes);
+  assert.equal(d.settings.quick.length, 2);
+  const german = d.skills.find(s => s.name === 'German');
+  const [listen, talk] = d.settings.quick;
+  assert.deepEqual(listen.skillIds, [german.id]);
+  assert.equal(listen.questId, d.quests.find(q => q.name === 'Pass B2').id);
+  assert.deepEqual(talk.days, [3]);
+
+  const wed = new Date(2026, 11, 9, 9).getTime(), thu = new Date(2026, 11, 10, 9).getTime();
+  assert.equal(C.quickToday(d, wed).length, 2);
+  assert.equal(C.quickToday(d, thu).length, 1, 'conversation only on Wednesdays');
+
+  const xp0 = C.characterXP(d);
+  const r = C.quickTap(d, listen.id, wed);
+  assert.equal(r.undone, false);
+  assert.equal(r.log.status, 'approved');
+  assert.equal(C.characterXP(d), xp0 + 10);
+  assert.ok(C.quickToday(d, wed + 3600e3)[0].log, 'shows as done later that day');
+  assert.equal(C.quickToday(d, thu)[0].log, null, 'fresh again the next day');
+  assert.equal(C.quickTap(d, listen.id, wed + 60e3).undone, true, 'second tap undoes');
+  assert.equal(C.characterXP(d), xp0);
+  assert.equal(d.logs.find(l => l.id === r.log.id).status, 'voided', 'undo is kept in history');
+
+  assert.equal(C.planAssessment(d, code).changes.length, 0, 're-import changes nothing');
+  const code2 = { ...code, quick: [{ emoji: '🎧', label: 'German listening', skills: ['German'] }, { emoji: '🚲', label: 'Bike commute' }] };
+  C.applyAssessment(d, code2, C.planAssessment(d, code2).changes);
+  assert.equal(d.settings.quick[0].id, listen.id, 'same label keeps its id');
+  assert.equal(d.settings.quick.length, 2);
+});
+
+test('streak and days this week count days with approved logs', () => {
+  const d = seeded();
+  d.settings.quick = [C.cleanButton(d, { emoji: '📚', label: 'Read' })];
+  const id = d.settings.quick[0].id;
+  const at = (day, h = 9) => new Date(2026, 11, day, h).getTime(); // Mon 7 Dec 2026 … Sun 13 Dec
+  assert.equal(C.streak(d, at(9)), 0);
+  C.quickTap(d, id, at(7)); C.quickTap(d, id, at(8));
+  assert.equal(C.streak(d, at(9)), 2, 'not logged yet today: yesterday still counts');
+  C.quickTap(d, id, at(9));
+  assert.equal(C.streak(d, at(9, 22)), 3);
+  assert.equal(C.daysThisWeek(d, at(9)), 3);
+  assert.equal(C.streak(d, at(11)), 0, 'a missed day breaks it');
+  assert.equal(C.daysThisWeek(d, at(14)), 0, 'new week starts Monday');
+  C.quickTap(d, id, at(8, 10)); // undo Tuesday
+  assert.equal(C.daysThisWeek(d, at(9)), 2);
+});
+
+test('older data gets empty buttons and a weekly target', () => {
+  const d = C.defaultData(); delete d.settings.quick; delete d.settings.weekTarget;
+  const m = C.migrate(d);
+  assert.deepEqual(m.settings.quick, []);
+  assert.equal(m.settings.weekTarget, 5);
+});

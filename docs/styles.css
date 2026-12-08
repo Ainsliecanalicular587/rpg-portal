@@ -137,3 +137,10 @@ details summary{cursor:pointer;color:var(--blue);font-weight:800;margin-top:12px
 .tabsmall button{border:2px solid #394d73;background:#0f172a;border-radius:20px;padding:6px 12px;font-weight:800;font-size:14px;cursor:pointer;white-space:nowrap}
 .tabsmall button.on{border-color:var(--gold);color:var(--gold)}
 table.rules{width:100%;border-collapse:collapse;font-size:14px}table.rules td{padding:6px 4px;border-bottom:1px solid #33425f;vertical-align:top}
+.today{border-color:var(--gold2)}
+.tdate{font:9px/1.6 var(--pixel);color:var(--gold);text-transform:uppercase}
+.qgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.qbtn{border:2px solid #394d73;background:#0f172a;border-radius:13px;padding:10px 4px 8px;cursor:pointer;min-height:74px;display:flex;flex-direction:column;align-items:center;gap:4px;box-shadow:0 3px 0 var(--shadow)}
+.qbtn .qe{font-size:24px;line-height:1.1}.qbtn .ql{font-size:12px;font-weight:800;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.qbtn.done{border-color:var(--mint);background:#173a33}.qbtn.done .qe{color:var(--mint);font-weight:900}
+.qbtn:active{transform:translateY(2px);box-shadow:none}
