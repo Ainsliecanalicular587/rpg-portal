@@ -2,7 +2,7 @@
 // Everything that can be derived (skill XP, stat XP, quest progress, totals) is
 // computed from records, never stored, so numbers can't drift out of sync.
 
-export const APP_VERSION = '0.9.0';
+export const APP_VERSION = '0.9.1';
 export const SCHEMA = 1;
 export const STORAGE_KEY = 'rpgPortal';
 export const PREV_KEY = 'rpgPortal.prev';

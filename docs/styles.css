@@ -5,7 +5,7 @@
   --pixel:'Press Start 2P',ui-monospace,monospace;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Nunito,system-ui,-apple-system,sans-serif;overscroll-behavior-y:none}
+html,body{margin:0;-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation;background:var(--bg);color:var(--ink);font:16px/1.4 Nunito,system-ui,-apple-system,sans-serif;overscroll-behavior-y:none}
 body{background:radial-gradient(ellipse at top,#26365a 0,var(--bg) 60%) fixed}
 button{font:inherit;color:inherit}
 .app{max-width:720px;margin:0 auto;min-height:100vh;padding-bottom:calc(84px + var(--bot))}
@@ -101,7 +101,7 @@ label.l{display:block;color:var(--muted);font-size:13px;font-weight:700;margin:1
 input,select,textarea{width:100%;background:#0f172a;color:#fff;border:2px solid #394d73;border-radius:10px;padding:11px;font:16px Nunito,system-ui,sans-serif}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue)}
 textarea{min-height:64px;resize:vertical}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.two>*{min-width:0}
 .seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .seg button{border:2px solid #394d73;background:#0f172a;border-radius:11px;padding:9px 4px;cursor:pointer;text-align:center;min-height:56px}
 .seg button b{display:block;font-size:14px}.seg button span{font:9px var(--pixel);color:var(--gold)}
@@ -134,7 +134,7 @@ details summary{cursor:pointer;color:var(--blue);font-weight:800;margin-top:12px
 .money{font-weight:900;white-space:nowrap}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}.kv dt{color:var(--muted)}.kv dd{margin:0}
 .filters{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:10px}
-.filters select{padding:8px;font-size:14px}
+.filters select{padding:8px;font-size:16px}
 .tabsmall{display:flex;gap:6px;margin-bottom:10px;overflow-x:auto}
 .tabsmall button{border:2px solid #394d73;background:#0f172a;border-radius:20px;padding:6px 12px;font-weight:800;font-size:14px;cursor:pointer;white-space:nowrap}
 .tabsmall button.on{border-color:var(--gold);color:var(--gold)}
