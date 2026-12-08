@@ -3,7 +3,7 @@
 // can never run a mix of old and new files. A new release installs in the background;
 // the app then shows "New version ready → Reload" and only switches when you tap it.
 // VERSION is stamped automatically by tools/stamp.mjs from the file contents.
-const VERSION = '0.5.0-d7f72676';
+const VERSION = '0.6.0-14757cad';
 const CACHE = 'rpg-portal-' + VERSION;
 const FONTS = 'rpg-portal-fonts';
 const APP = ['./', './index.html', './styles.css', './app.js', './core.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];

@@ -2,7 +2,7 @@
 // Everything that can be derived (skill XP, stat XP, quest progress, totals) is
 // computed from records, never stored, so numbers can't drift out of sync.
 
-export const APP_VERSION = '0.5.0';
+export const APP_VERSION = '0.6.0';
 export const SCHEMA = 1;
 export const STORAGE_KEY = 'rpgPortal';
 export const PREV_KEY = 'rpgPortal.prev';
@@ -493,15 +493,80 @@ export function planAssessment(data, a) {
     if (w && JSON.stringify(w) !== JSON.stringify(ex.weights)) add({ kind: 'weights', skillId: ex.id, label: `${ex.icon} ${ex.name}: stat links`, before: Object.entries(ex.weights).map(([s, v]) => `${s} ${v}%`).join(', '), after: Object.entries(w).map(([s, v]) => `${s} ${v}%`).join(', '), weights: w });
     const fresh = goals.filter(g => !ex.goals.some(x => norm(x.text) === norm(g)));
     if (fresh.length) add({ kind: 'goals', skillId: ex.id, label: `${ex.icon} ${ex.name}: new goals`, after: fresh.join(' · '), goals: fresh });
+    for (const dg of k.doneGoals || []) {
+      const g = ex.goals.find(x => norm(x.text) === norm(dg.text));
+      const ev = String(dg.evidence || '').trim();
+      if (!g) { warnings.push(`${name}: goal "${dg.text}" not found.`); continue; }
+      if (g.done) continue;
+      if (!ev) { warnings.push(`${name}: goal "${g.text}" needs evidence to be ticked.`); continue; }
+      add({ kind: 'goalDone', skillId: ex.id, goalId: g.id, evidence: ev, label: `${ex.icon} ${ex.name}: goal reached`, after: `✓ ${g.text} (${ev})` });
+    }
   }
 
+  const STATUSES = ['Planned', 'Active', 'Completed', 'Abandoned'];
+  const findQ = n => data.quests.find(x => norm(x.name) === norm(n));
+  const inImport = n => (a.quests || []).some(x => norm(x.name) === norm(n));
+  const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  const sim = { quests: data.quests.map(x => ({ ...x })) }; // tracks moves made earlier in this same code
   for (const q of a.quests || []) {
     const name = String(q.name || '').trim();
     if (!name) continue;
-    if (data.quests.some(x => norm(x.name) === norm(name))) { warnings.push(`Quest "${name}" already exists, so it was skipped.`); continue; }
-    const objectives = (q.objectives || []).map(o => String(o).trim()).filter(Boolean);
-    add({ kind: 'newQuest', label: `New quest: ${name}`, after: [q.type === 'Side' ? 'Side' : 'Main', q.status === 'Active' ? 'Active' : 'Planned', objectives.length ? `${objectives.length} objective(s)` : '', q.deadline ? `due ${q.deadline}` : ''].filter(Boolean).join(' · '),
-      quest: { name, type: q.type === 'Side' ? 'Side' : 'Main', status: q.status === 'Active' ? 'Active' : 'Planned', description: String(q.description || ''), deadline: /^\d{4}-\d{2}-\d{2}$/.test(q.deadline || '') ? q.deadline : '', objectives } });
+    let parentName;
+    if (q.parent !== undefined) {
+      if (!q.parent) parentName = null;
+      else if (findQ(q.parent) || inImport(q.parent)) parentName = String(q.parent);
+      else warnings.push(`Quest "${name}": parent "${q.parent}" not found, so it stays where it is.`);
+    }
+    const ex = findQ(name);
+    if (!ex) {
+      const objectives = (q.objectives || []).map(o => String(o).trim()).filter(Boolean);
+      add({ kind: 'newQuest', label: `New quest: ${name}`, after: [q.type === 'Side' ? 'Side' : 'Main', q.status === 'Active' ? 'Active' : 'Planned', objectives.length ? `${objectives.length} objective(s)` : '', q.deadline ? `due ${q.deadline}` : '', parentName ? `part of ${parentName}${q.required ? ' (required)' : ''}` : ''].filter(Boolean).join(' · '),
+        quest: { name, type: q.type === 'Side' ? 'Side' : 'Main', status: q.status === 'Active' ? 'Active' : 'Planned', description: String(q.description || ''), deadline: isDate(q.deadline) ? q.deadline : '', objectives, parentName: parentName || null, required: !!(parentName && q.required) } });
+      continue;
+    }
+    // update an existing quest
+    const set = {}, lines = [];
+    const status = STATUSES.find(s => norm(s) === norm(q.status));
+    if (status && status !== ex.status) {
+      const b = status === 'Completed' ? blockers(data, ex).filter(k => !(a.quests || []).some(x => norm(x.name) === norm(k.name) && norm(x.status) === 'completed')) : [];
+      if (b.length) warnings.push(`"${ex.name}" can't be completed yet: ${b.map(x => x.name).join(', ')} must be done first.`);
+      else { set.status = status; lines.push(`status ${ex.status} → ${status}`); }
+    }
+    if ((q.type === 'Main' || q.type === 'Side') && q.type !== ex.type) { set.type = q.type; lines.push(`${q.type} quest`); }
+    if (q.deadline !== undefined && (q.deadline === '' || isDate(q.deadline)) && q.deadline !== (ex.deadline || '')) { set.deadline = q.deadline; lines.push(q.deadline ? `due ${q.deadline}` : 'no deadline'); }
+    if (parentName !== undefined) {
+      const p = parentName && findQ(parentName);
+      if (p && !canParent(sim, ex.id, p.id)) warnings.push(`"${ex.name}" can't go under "${p.name}" (that would make a loop).`);
+      else if ((p ? p.id : null) !== (ex.parentId || null) || (parentName && !p)) {
+        set.parentName = parentName; lines.push(parentName ? `part of ${parentName}` : 'top level');
+        const sq = sim.quests.find(x => x.id === ex.id); if (sq && (p || !parentName)) sq.parentId = p ? p.id : null;
+      }
+    }
+    if (typeof q.required === 'boolean' && q.required !== !!ex.required) { set.required = q.required; lines.push(q.required ? 'required for its parent' : 'not required'); }
+    const addObjectives = (q.addObjectives || []).map(o => String(o).trim()).filter(o => o && !ex.objectives.some(x => norm(x.text) === norm(o)));
+    if (addObjectives.length) lines.push(`+ ${addObjectives.join(' · ')}`);
+    const doneIds = [];
+    for (const t of q.doneObjectives || []) {
+      const o = ex.objectives.find(x => norm(x.text) === norm(t));
+      if (!o) warnings.push(`"${ex.name}": objective "${t}" not found.`);
+      else if (!o.done) { doneIds.push(o.id); lines.push(`✓ ${o.text}`); }
+    }
+    if (!lines.length) continue;
+    add({ kind: 'questUpdate', questId: ex.id, label: `Quest: ${ex.name}`, after: lines.join(' · '), set, addObjectives, doneIds });
+  }
+
+  for (const l of a.logs || []) {
+    const tier = Object.keys(RULES.tiers).find(t => norm(t) === norm(l.tier));
+    const draft = { text: String(l.text || '').trim(), tier, note: String(l.note || ''), evidence: String(l.evidence || ''),
+      skillNames: (l.skills || []).map(String), questName: l.quest ? String(l.quest) : null };
+    const errs = checkLog(draft);
+    if (errs.length) { warnings.push(`XP entry "${draft.text || '?'}" skipped: ${errs[0]}`); continue; }
+    const unknown = draft.skillNames.filter(n => !data.skills.some(s => norm(s.name) === norm(n)) && !(a.skills || []).some(s => norm(s.name) === norm(n)));
+    if (unknown.length) warnings.push(`XP entry "${draft.text}": unknown skill ${unknown.join(', ')} left out.`);
+    draft.skillNames = draft.skillNames.filter(n => !unknown.includes(n));
+    const known = draft.skillNames.map(n => data.skills.find(s => norm(s.name) === norm(n))).filter(Boolean).map(s => s.id);
+    if (findDuplicate(data, { text: draft.text, skillIds: known })) { warnings.push(`XP entry "${draft.text}" looks like one already logged, so it was skipped.`); continue; }
+    add({ kind: 'log', label: `XP: ${RULES.tiers[tier].label} +${RULES.tiers[tier].xp}`, after: `${draft.text}${draft.skillNames.length ? ' · ' + draft.skillNames.join(', ') : ''}${draft.questName ? ' · quest: ' + draft.questName : ''}`, draft });
   }
   return { changes, warnings };
 }
@@ -526,10 +591,38 @@ export function applyAssessment(data, a, chosen) {
     } else if (c.kind === 'proven') setProven(data, c.skillId, c.index, c.evidence);
     else if (c.kind === 'weights') data.skills.find(s => s.id === c.skillId).weights = c.weights;
     else if (c.kind === 'goals') data.skills.find(s => s.id === c.skillId).goals.push(...c.goals.map(text => ({ id: uid(), text, done: false })));
+    else if (c.kind === 'goalDone') {
+      const g = data.skills.find(s => s.id === c.skillId)?.goals.find(x => x.id === c.goalId);
+      if (g) Object.assign(g, { done: true, evidence: c.evidence, date: t });
+    }
     else if (c.kind === 'newQuest') {
       if (data.quests.some(x => norm(x.name) === norm(c.quest.name))) continue;
-      data.quests.push({ id: uid(), ...c.quest, parentId: null, required: false, manualProgress: 0, createdAt: t, completedAt: null,
-        objectives: c.quest.objectives.map(text => ({ id: uid(), text, done: false })) });
+      const { parentName, ...rest } = c.quest;
+      const p = parentName ? data.quests.find(x => norm(x.name) === norm(parentName)) : null;
+      data.quests.push({ id: uid(), ...rest, parentId: p ? p.id : null, required: !!(p && rest.required), manualProgress: 0, createdAt: t, completedAt: null,
+        objectives: rest.objectives.map(text => ({ id: uid(), text, done: false })) });
+    }
+    else if (c.kind === 'questUpdate') {
+      const q = data.quests.find(x => x.id === c.questId);
+      if (!q) continue;
+      for (const o of q.objectives) if (c.doneIds.includes(o.id)) o.done = true;
+      q.objectives.push(...c.addObjectives.map(text => ({ id: uid(), text, done: false })));
+      const s = c.set;
+      if (s.parentName !== undefined) {
+        const p = s.parentName ? data.quests.find(x => norm(x.name) === norm(s.parentName)) : null;
+        if (!p || canParent(data, q.id, p.id)) q.parentId = p ? p.id : null;
+      }
+      if (s.required !== undefined) q.required = s.required && !!q.parentId;
+      if (s.type) q.type = s.type;
+      if (s.deadline !== undefined) q.deadline = s.deadline;
+      if (s.status === 'Completed') { try { completeQuest(data, q.id); } catch { /* blocked: leave status */ } }
+      else if (s.status) { q.status = s.status; if (s.status !== 'Completed') q.completedAt = null; }
+    }
+    else if (c.kind === 'log') {
+      const d = c.draft;
+      const skillIds = d.skillNames.map(n => data.skills.find(s => norm(s.name) === norm(n))).filter(Boolean).map(s => s.id);
+      const quest = d.questName ? data.quests.find(x => norm(x.name) === norm(d.questName)) : null;
+      addLog(data, { text: d.text, tier: d.tier, note: d.note, evidence: d.evidence, skillIds, questId: quest ? quest.id : null, kind: 'import' }, { approveNow: true });
     }
   }
   data.assessments = data.assessments || [];
@@ -578,6 +671,7 @@ When I type CODE: reply with ONLY one code block in exactly this JSON shape. Inc
  "skills":[{"name":"Spanish","icon":"🇪🇸","ladder":"cefr","proven":{"level":"A2","evidence":"A2 exam certificate 2024"},"weights":{"social":70,"mind":30},"goals":["Pass a B1 exam"]}],
  "quests":[{"name":"…","type":"Main|Side","status":"Active|Planned","description":"what done looks like","deadline":"YYYY-MM-DD or empty","objectives":["…"]}]}
 \`\`\`
+Optional, only when I report real progress on things the app already has: in "skills", "doneGoals":[{"text":"exact goal text","evidence":"…"}]; in "quests", use an existing quest's exact name with any of "status", "parent" (exact name of another quest, or null), "required" (true/false), "deadline", "addObjectives":[…], "doneObjectives":["exact objective text"]; and "logs":[{"text":"…","tier":"routine|notable|milestone","skills":["German"],"quest":"exact quest name","note":"…","evidence":"…"}] for XP (notable needs a note, milestone needs evidence). Never invent progress I didn't describe.
 Rules for the code: stat ids are mind, body, craft, social, career. "ladder" is "cefr", "claude", a list like [{"label":"Beginner","desc":"…"}], or null. "weights" use stat ids and must add up to exactly 100. Omit "proven" unless rule 7 is met. Valid JSON only.
 
 WHAT THE APP ALREADY KNOWS ABOUT ME (build on it, don't repeat it):

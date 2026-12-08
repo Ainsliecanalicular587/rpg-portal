@@ -225,7 +225,7 @@ test('assessment: plan proposes changes, applies only chosen ones, keeps history
   // re-importing the same code proposes nothing new for skills/quests
   const again = C.planAssessment(d, SAMPLE);
   assert.deepEqual(again.changes.map(c => c.kind), ['name']);
-  assert.ok(again.warnings.some(w => /already exists/.test(w)));
+  assert.equal(again.warnings.length, 0, 'unchanged quest is quietly skipped');
 });
 
 test('assessment: proven level without evidence or off-ladder is refused; bad weights dropped', () => {
@@ -260,4 +260,60 @@ test('interview prompt contains method, rounds, JSON shape and a snapshot of cur
   for (const s of ['ONE question at a time', 'Never read code aloud', '"rpgPortalAssessment":1', 'German: proven B1', 'Rounds already done: Start', 'mind, body, craft, social, career'])
     assert.ok(p.includes(s), 'missing: ' + s);
   assert.ok(!C.interviewPrompt(C.defaultData()).includes('German: proven'));
+});
+
+test('import v2: update existing quests, tick goals and objectives, propose XP', () => {
+  const d = seeded();
+  C.addLog(d, { text: 'Old entry', tier: 'routine' });
+  d.quests.push({ id: 'move', name: 'Move abroad', type: 'Main', status: 'Active', parentId: null, required: false, objectives: [{ id: 'o1', text: 'Send applications', done: false }], manualProgress: 0 });
+  const starter = d.quests.find(q => q.name.startsWith('Get RPG'));
+  d.skills.find(s => s.name === 'German').goals.push({ id: 'g9', text: 'Hold a call', done: false });
+  const a = { rpgPortalAssessment: 1, round: 'Check-in',
+    skills: [{ name: 'Claude', proven: { level: 'L4', evidence: 'public repo' } }, { name: 'German', doneGoals: [{ text: 'hold a call', evidence: 'Called the Ausländerbehörde' }, { text: 'Pass a B2 exam', evidence: '' }, { text: 'nope', evidence: 'x' }] }],
+    quests: [
+      { name: starter.name, status: 'Completed', doneObjectives: starter.objectives.map(o => o.text) },
+      { name: 'Pass B2', status: 'Active', parent: 'Move abroad', required: true, deadline: '2027-04-30', addObjectives: ['Daily study log'], doneObjectives: ['Book exam', 'missing one'] },
+      { name: 'Move abroad', parent: 'Pass B2' },
+      { name: 'Move abroad', addObjectives: ['Get a work reference'], doneObjectives: ['Send applications'] },
+      { name: 'Streak', type: 'Side', status: 'Active', parent: 'Pass B2', required: false, objectives: ['30 days'] },
+      { name: 'Orphan', parent: 'Nowhere' },
+    ],
+    logs: [
+      { text: 'Shipped RPG Portal with Claude Code', tier: 'milestone', skills: ['Claude', 'Ghost'], quest: starter.name, evidence: 'repo + live site' },
+      { text: 'old entry', tier: 'routine' },
+      { text: 'Notable without note', tier: 'notable' },
+    ] };
+  const { changes, warnings } = C.planAssessment(d, a);
+  const kinds = changes.map(c => c.kind);
+  assert.deepEqual(kinds, ['proven', 'goalDone', 'questUpdate', 'questUpdate', 'questUpdate', 'newQuest', 'newQuest', 'log']);
+  for (const re of [/needs evidence to be ticked/, /goal "nope" not found/, /missing one/, /make a loop/, /parent "Nowhere"/, /Ghost/, /already logged/, /Notable needs a one-line note/])
+    assert.ok(warnings.some(w => re.test(w)), 'missing warning ' + re);
+  C.applyAssessment(d, a, changes);
+  assert.equal(starter.status, 'Completed');
+  const b2 = d.quests.find(q => q.name === 'Pass B2');
+  assert.equal(b2.parentId, 'move'); assert.equal(b2.required, true); assert.equal(b2.deadline, '2027-04-30');
+  assert.equal(b2.objectives.find(o => o.text === 'Book exam').done, true);
+  assert.ok(b2.objectives.some(o => o.text === 'Daily study log'));
+  const move = d.quests.find(q => q.id === 'move');
+  assert.equal(move.parentId, null, 'loop refused');
+  assert.equal(move.objectives[0].done, true); assert.ok(move.objectives.some(o => o.text === 'Get a work reference'));
+  assert.equal(d.quests.find(q => q.name === 'Streak').parentId, b2.id);
+  assert.ok(d.quests.some(q => q.name === 'Orphan' && q.parentId === null));
+  assert.equal(d.skills.find(s => s.name === 'German').goals.find(g => g.id === 'g9').done, true);
+  const cl = d.skills.find(s => s.name === 'Claude');
+  assert.match(cl.ladder[cl.proven.index].label, /^L4/);
+  const log = d.logs.find(l => l.text.startsWith('Shipped'));
+  assert.equal(log.status, 'approved'); assert.equal(log.xp, 100); assert.deepEqual(log.skillIds, [cl.id]); assert.equal(log.questId, starter.id);
+  assert.equal(C.skillXP(d, cl.id), 100);
+});
+
+test('import v2: completing a quest with an unfinished required sub-quest is refused', () => {
+  const d = C.defaultData();
+  d.quests.push({ id: 'p', name: 'Parent', status: 'Active', parentId: null, objectives: [], manualProgress: 0 }, { id: 'k', name: 'Kid', status: 'Active', parentId: 'p', required: true, objectives: [], manualProgress: 0 });
+  let r = C.planAssessment(d, { rpgPortalAssessment: 1, quests: [{ name: 'Parent', status: 'Completed' }] });
+  assert.equal(r.changes.length, 0); assert.ok(r.warnings[0].includes('Kid'));
+  r = C.planAssessment(d, { rpgPortalAssessment: 1, quests: [{ name: 'Kid', status: 'Completed' }, { name: 'Parent', status: 'Completed' }] });
+  assert.equal(r.changes.length, 2);
+  C.applyAssessment(d, {}, r.changes);
+  assert.equal(d.quests.find(q => q.id === 'p').status, 'Completed');
 });
