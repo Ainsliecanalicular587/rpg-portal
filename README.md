@@ -1,6 +1,6 @@
 # RPG Portal
 
-A personal real-life progression tracker with an RPG interface. It's an offline-first iPhone web app (PWA). All data stays on the device; nothing is uploaded.
+A personal real-life progression tracker with an RPG interface. It's an offline-first phone web app (PWA) for iPhone and Android. All data stays on the device; nothing is uploaded.
 
 ## Folders
 - `docs/`: the website itself (GitHub Pages publishes this folder). These are the files that get published.

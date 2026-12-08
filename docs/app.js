@@ -246,7 +246,7 @@ function logSheet(pre = {}) {
   openSheet('＋ Log real progress', `
     ${pre.header ? `<div class="banner info">${esc(pre.header)}</div>` : ''}
     <label class="l" for="lText">What did you do?</label>
-    <textarea id="lText" rows="2" placeholder="e.g. 30 min German podcast, summarised it out loud">${esc(pre.text || '')}</textarea>
+    <textarea id="lText" rows="2" placeholder="e.g. 30 min language podcast, summarised it out loud">${esc(pre.text || '')}</textarea>
     <label class="l">How significant?</label>
     <div class="seg" id="lTier">${Object.entries(C.RULES.tiers).map(([k, t]) => `<button type="button" data-t="${k}" class="${k === tier ? 'on' : ''}"><b>${t.label}</b><span>+${t.xp}</span></button>`).join('')}</div>
     <div class="hint" id="lHint"></div>
@@ -691,19 +691,19 @@ async function settingsSheet() {
     <label class="l" for="setName">Your name</label><input id="setName" value="${esc(db.settings.name)}">
     <label class="check" style="border:0"><input type="checkbox" id="setAuto" ${db.settings.autoApproveRoutine ? 'checked' : ''}><span>Add Routine XP automatically (Notable and Milestone always ask)</span></label>
     <div class="two"><div><label class="l" for="setRusty">"Rusty" after (days)</label><input id="setRusty" type="number" inputmode="numeric" min="7" value="${db.settings.rustyDays}"></div>
-    <div><label class="l" for="setCur">Currency label</label><input id="setCur" value="${esc(db.settings.currency)}" maxlength="5"></div></div>
+    <div><label class="l" for="setCur">Currency label</label><input id="setCur" value="${esc(db.settings.currency)}" maxlength="5" placeholder="e.g. €, $"></div></div>
     <div class="actions"><button class="btn gold" id="setSave">Save settings</button></div>
     <h4>⚡ Today buttons</h4>
     <div class="actions"><button class="btn ghost" onclick="A.quickEdit()">Edit one-tap buttons (${(db.settings.quick || []).length})</button></div>
     <h4>🎙 Assessment</h4>
-    <p class="small">Voice interview with the Claude app, in short rounds: ${C.ASSESSMENT_ROUNDS.map(r => (db.assessments || []).some(a => a.round === r) ? `<b style="color:var(--mint)">✓ ${esc(r)}</b>` : esc(r)).join(' · ')}</p>
+    <p class="small">Voice interview with the Claude app, in short rounds: ${C.ASSESSMENT_ROUNDS.map(r => C.roundDone(db, r) ? `<b style="color:var(--mint)">✓ ${esc(r)}</b>` : esc(r)).join(' · ')}</p>
     <div class="actions"><button class="btn gold" onclick="A.copyInterview()">Copy prompt</button><button class="btn ghost" onclick="A.importAssessment()">Import code</button></div>
     <p class="hint">The prompt includes what the app already knows, so copy a fresh one before each new Claude chat. Skip any question you'd rather not answer.</p>
     ${(db.assessments || []).length ? `<details><summary>Past imports (${db.assessments.length})</summary>${db.assessments.map(a => `<div class="small" style="padding:6px 0;border-bottom:1px solid #33425f"><b>${esc(a.round || 'Round')}</b> · ${day(a.date)}${a.summary ? `<br>${esc(a.summary)}` : ''}<br><span class="muted">${a.applied.map(esc).join(' · ') || 'nothing applied'}</span></div>`).join('')}</details>` : ''}
     <h4>Backup</h4>
     <p class="small">Last backup: <b>${db.settings.lastBackupAt ? new Date(db.settings.lastBackupAt).toLocaleString() : 'never'}</b></p>
     <div class="actions"><button class="btn gold" onclick="A.exportBackup()">⬇ Back up now</button><button class="btn ghost" onclick="A.restore()">♻️ Restore</button></div>
-    <p class="hint">On iPhone, Back up opens the Share sheet. Choose "Save to Files" (iCloud Drive works well). Data lives only on this device; nothing is uploaded.</p>
+    <p class="hint">On iPhone, Back up opens the Share sheet: choose "Save to Files" (iCloud Drive works well). On Android it opens the share menu or saves to Downloads. Data lives only on this device; nothing is uploaded.</p>
     <p class="small">Storage: ${esc(st)}</p>
     <h4>XP rules v${C.RULES.version}</h4>
     <table class="rules">${Object.values(T).map(t => `<tr><td><b>${t.label}</b></td><td style="color:var(--gold)" class="b">+${t.xp}</td><td class="muted">${t.hint}</td></tr>`).join('')}</table>
@@ -717,7 +717,7 @@ async function settingsSheet() {
       db.settings.name = val('setName').trim() || db.settings.name;
       db.settings.autoApproveRoutine = $('#setAuto').checked;
       db.settings.rustyDays = Math.max(7, Number(val('setRusty')) || 30);
-      db.settings.currency = val('setCur').trim() || 'DH';
+      db.settings.currency = val('setCur').trim();
     }, 'Settings saved');
   };
   $('#resetGo').onclick = () => {

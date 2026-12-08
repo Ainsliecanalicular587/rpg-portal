@@ -404,3 +404,13 @@ test('pixel characters: every sprite is 16×16 and uses only known colours', asy
   }
   assert.equal(new Set(S.CHARACTERS.map(c => c.id)).size, S.CHARACTERS.length);
 });
+
+test('fresh start has nothing personal; old round names still count as done', () => {
+  const d = C.defaultData();
+  const text = JSON.stringify(d) + C.interviewPrompt(d);
+  for (const w of ['iPhone', 'German', 'DH']) assert.ok(!text.includes(w), `fresh data/prompt mentions ${w}`);
+  assert.equal(d.settings.currency, '');
+  d.assessments = [{ round: 'German' }, { round: 'Claude' }];
+  assert.ok(C.roundDone(d, 'Languages') && C.roundDone(d, 'AI tools'));
+  assert.match(C.interviewPrompt(d), /Rounds already done: Languages, AI tools/);
+});

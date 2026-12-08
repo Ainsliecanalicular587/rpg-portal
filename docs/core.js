@@ -2,7 +2,7 @@
 // Everything that can be derived (skill XP, stat XP, quest progress, totals) is
 // computed from records, never stored, so numbers can't drift out of sync.
 
-export const APP_VERSION = '0.8.0';
+export const APP_VERSION = '0.8.1';
 export const SCHEMA = 1;
 export const STORAGE_KEY = 'rpgPortal';
 export const PREV_KEY = 'rpgPortal.prev';
@@ -60,7 +60,7 @@ export function defaultData() {
   const t = nowISO();
   const stats = STAT_DEFS.map(s => ({ id: s.id, name: s.name, icon: s.icon, note: 'Not assessed yet.', confidence: 'Not assessed', history: [] }));
   const q = {
-    id: uid(), name: 'Get RPG Portal onto my iPhone', type: 'Main', status: 'Active', parentId: null, required: false,
+    id: uid(), name: 'Get RPG Portal onto my phone', type: 'Main', status: 'Active', parentId: null, required: false,
     description: 'The app opens from my home screen, saves reliably, and I have a backup.', deadline: '', manualProgress: 0,
     objectives: ['Add RPG Portal to my Home Screen', 'Do the first assessment round', 'Make the first backup']
       .map(text => ({ id: uid(), text, done: false })),
@@ -68,7 +68,7 @@ export function defaultData() {
   };
   return {
     app: 'rpg-portal', schema: SCHEMA, createdAt: t, updatedAt: t,
-    settings: { name: '', currency: 'DH', autoApproveRoutine: true, rustyDays: 30, lastBackupAt: null, quick: [], weekTarget: 5, avatar: { id: 'hero', skin: 1 } },
+    settings: { name: '', currency: '', autoApproveRoutine: true, rustyDays: 30, lastBackupAt: null, quick: [], weekTarget: 5, avatar: { id: 'hero', skin: 1 } },
     stats, skills: [], quests: [q], logs: [], assessments: [],
     inventory: { cash: 0, items: [], tx: [] },
   };
@@ -490,7 +490,10 @@ export function daysThisWeek(data, at = Date.now()) {
 const dayIndex = v => { if (Number.isInteger(v)) return v; const i = DAY_NAMES.findIndex(n => norm(v).startsWith(n.toLowerCase())); return i; };
 
 export const CONFIDENCE = ['Not assessed', 'Low', 'Moderate', 'High'];
-export const ASSESSMENT_ROUNDS = ['Start', 'Mind', 'Body', 'Craft', 'Social', 'Career', 'German', 'Claude', 'Skills & quests'];
+export const ASSESSMENT_ROUNDS = ['Start', 'Mind', 'Body', 'Craft', 'Social', 'Career', 'Languages', 'AI tools', 'Skills & quests'];
+// Rounds done under their earlier names still count.
+const ROUND_ALIASES = { Languages: ['German'], 'AI tools': ['Claude'] };
+export const roundDone = (data, r) => (data.assessments || []).some(a => a.round === r || (ROUND_ALIASES[r] || []).includes(a.round));
 
 export function parseAssessment(text) {
   const s = String(text || '');
@@ -740,7 +743,7 @@ export function interviewPrompt(data) {
     'Skills:', ...(data.skills.filter(s => !s.archived).map(s => `- ${s.name}: proven ${s.proven && s.ladder[s.proven.index] ? s.ladder[s.proven.index].label : 'not set'}; goals: ${s.goals.map(g => g.text + (g.done ? ' (done)' : '')).join('; ') || 'none'}`)),
     ...(data.skills.length ? [] : ['- (none yet)']),
     'Quests:', ...data.quests.filter(q => !['Completed', 'Abandoned'].includes(q.status)).map(q => `- ${q.name} [${q.status}]`),
-    'Rounds already done: ' + ([...new Set((data.assessments || []).map(x => x.round))].join(', ') || 'none'),
+    'Rounds already done: ' + (ASSESSMENT_ROUNDS.filter(r => roundDone(data, r)).join(', ') || 'none'),
   ].join('\n');
   return `You are the assessment interviewer for RPG Portal, my personal real-life progression tracker. We talk by VOICE, so keep every turn short and natural.
 
@@ -750,7 +753,7 @@ ROUNDS (each about 5 to 10 minutes; I choose which one, or you suggest the next 
 ${ASSESSMENT_ROUNDS.map((r, i) => `${i + 1}. ${r}`).join('\n')}
 Start = who I am now, what is going on in my life, my main goals for the next months.
 Stats: ${STAT_DEFS.map(s => `${s.name} = ${s.covers}`).join('; ')}.
-German = check my CEFR level (A1 to C2). Claude = check my level on this ladder: ${CLAUDE_LADDER.map(l => `${l.label}: ${l.desc}`).join(' | ')}
+Languages = for each language I speak or am learning, check my CEFR level (A1 to C2); skip if none. AI tools = how well I use AI assistants; use this ladder (as a skill named after the assistant I use most, e.g. Claude): ${CLAUDE_LADDER.map(l => `${l.label}: ${l.desc}`).join(' | ')}
 Skills & quests = what I am actively learning or working toward, turned into skills (abilities) and quests (projects with an outcome).
 
 METHOD (follow it every round):
@@ -758,10 +761,10 @@ METHOD (follow it every round):
 2. Order: (a) a recent concrete example: "Tell me about the last time you…"; (b) how often or how consistently; (c) the hardest version I have handled; (d) evidence: what could I show someone, a certificate, a result, a finished thing; (e) what someone who knows me would say; (f) what I want to improve.
 3. At most one short follow-up, and only if an answer is vague. If I say "skip", move on without comment.
 4. Never ask me to rate myself with numbers.
-5. For German and Claude: ask "Could you…?" can-do checks for my current level and the level above, then ask for the last time I actually did it.
+5. For languages and AI tools: ask "Could you…?" can-do checks for my current level and the level above, then ask for the last time I actually did it.
 6. Confidence rules: High = several concrete, recent examples plus outside evidence. Moderate = concrete examples, no outside evidence. Low = vague, single or old examples. "Not assessed" = skipped.
 7. A proven level needs outside evidence (an exam, a certificate, a finished project others can see, an assessment by a qualified person). If that evidence is missing, do NOT set a proven level; propose a goal that would prove it.
-8. Goals must be things I could prove, e.g. "Pass a B2 exam", not "get better at German".
+8. Goals must be things I could prove, e.g. "Pass a B2 exam", not "get better at Spanish".
 
 END OF EACH ROUND: say in 2 or 3 sentences what you noted, then say: "Round done. Leave voice mode and type CODE." Never read code aloud.
 When I type CODE: reply with ONLY one code block in exactly this JSON shape. Include only what this round covered; leave out anything else.
@@ -772,7 +775,7 @@ When I type CODE: reply with ONLY one code block in exactly this JSON shape. Inc
  "skills":[{"name":"Spanish","icon":"🇪🇸","ladder":"cefr","proven":{"level":"A2","evidence":"A2 exam certificate 2024"},"weights":{"social":70,"mind":30},"goals":["Pass a B1 exam"]}],
  "quests":[{"name":"…","type":"Main|Side","status":"Active|Planned","description":"what done looks like","deadline":"YYYY-MM-DD or empty","objectives":["…"]}]}
 \`\`\`
-Optional, only when I report real progress on things the app already has: in "skills", "doneGoals":[{"text":"exact goal text","evidence":"…"}]; in "quests", use an existing quest's exact name with any of "status", "parent" (exact name of another quest, or null), "required" (true/false), "deadline", "addObjectives":[…], "doneObjectives":["exact objective text"]; and "logs":[{"text":"…","tier":"routine|notable|milestone","skills":["German"],"quest":"exact quest name","note":"…","evidence":"…"}] for XP (notable needs a note, milestone needs evidence). Only if I ask for one-tap buttons for my daily routine: "quick":[{"emoji":"🎧","label":"short action","skills":["German"],"quest":"exact quest name","days":["Wed"]}] (days empty = every day; this replaces all buttons). Never invent progress I didn't describe.
+Optional, only when I report real progress on things the app already has: in "skills", "doneGoals":[{"text":"exact goal text","evidence":"…"}]; in "quests", use an existing quest's exact name with any of "status", "parent" (exact name of another quest, or null), "required" (true/false), "deadline", "addObjectives":[…], "doneObjectives":["exact objective text"]; and "logs":[{"text":"…","tier":"routine|notable|milestone","skills":["Spanish"],"quest":"exact quest name","note":"…","evidence":"…"}] for XP (notable needs a note, milestone needs evidence). Only if I ask for one-tap buttons for my daily routine: "quick":[{"emoji":"🎧","label":"short action","skills":["Spanish"],"quest":"exact quest name","days":["Wed"]}] (days empty = every day; this replaces all buttons). Never invent progress I didn't describe.
 Rules for the code: stat ids are mind, body, craft, social, career. "ladder" is "cefr", "claude", a list like [{"label":"Beginner","desc":"…"}], or null. "weights" use stat ids and must add up to exactly 100. Omit "proven" unless rule 7 is met. Valid JSON only.
 
 WHAT THE APP ALREADY KNOWS ABOUT ME (build on it, don't repeat it):
