@@ -1,5 +1,5 @@
 import * as C from './core.js';
-import * as S from './sprites.js';
+import * as H from './hero.js';
 
 // ------------------------------------------------------------ storage
 const mem = new Map();
@@ -32,7 +32,8 @@ const skillName = id => { const s = db.skills.find(x => x.id === id); return s ?
 const questOf = id => db.quests.find(q => q.id === id);
 const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
 
-const avatarSVG = (px = 64, a = db.settings.avatar || {}) => S.spriteSVG(a.id || 'hero', a.skin ?? 1, px);
+const EYES = 'dot'; // the user's pick: Simple
+const avatarSVG = (px = 64, level = C.lifeLevel(db).level) => H.heroSVG(level, (db.settings.avatar || {}).skin ?? 1, px, EYES);
 
 function save() {
   try { C.saveTo(store, db); }
@@ -777,7 +778,7 @@ function profileSheet() {
   const maxStat = Math.max(100, ...db.stats.map(s => C.statXP(db, s.id)));
   const proven = db.skills.filter(s => !s.archived && s.proven && s.ladder[s.proven.index]).length;
   const done = db.quests.filter(q => q.status === 'Completed').length;
-  const robot = (S.CHARACTERS.find(c => c.id === av.id) || {}).robot;
+  const look = H.lookFor(lv.level), nextLook = H.LOOKS.find(l => l.level > lv.level);
   const start = db.settings.startLevel || 1;
   const curRank = C.rankOf(lv.level)[0];
   openSheet('Your character', `
@@ -808,9 +809,13 @@ function profileSheet() {
       <div class="row"><span class="ttl grow">${esc(s.name)}</span><span class="xpsmall">${n0(v)} XP</span></div>
       <div class="bar"><i style="width:${Math.round((v / maxStat) * 100)}%"></i></div>
       <div class="tiny muted clamp2" style="margin-top:4px">${esc(s.note)}</div>${s.confidence && s.confidence !== 'Not assessed' ? `<span class="tag dim">${esc(s.confidence)} confidence</span>` : ''}</div><span class="chev">›</span></div>`; }).join('')}</div>
-    <h4>Choose your character</h4>
-    <div class="avgrid">${S.CHARACTERS.map(c => `<button class="avpick ${c.id === av.id ? 'on' : ''}" onclick="A.setAvatar('${c.id}')" aria-label="${esc(c.name)}">${S.spriteSVG(c.id, av.skin ?? 1, 52)}<span>${esc(c.name)}</span></button>`).join('')}</div>
-    ${robot ? '' : `<label class="l">Skin tone</label><div class="row" style="gap:8px">${S.SKINS.map((k, i) => `<button class="swatch ${i === (av.skin ?? 1) ? 'on' : ''}" style="background:${k.S}" onclick="A.setSkin(${i})" aria-label="${k.name}"></button>`).join('')}</div>`}
+    <h4>Your look</h4>
+    <div class="row looks">
+      <div class="lookcard on">${avatarSVG(72)}<b>${esc(look.name)}</b><span>${esc(look.desc)}</span></div>
+      ${nextLook ? `<div class="lookcard next">${avatarSVG(72, nextLook.level)}<b>Level ${nextLook.level}: ${esc(nextLook.name)}</b><span>${esc(nextLook.desc)}</span></div>` : ''}
+    </div>
+    <p class="hint">Your hero's gear upgrades at every rank of the life scale.</p>
+    <label class="l">Skin tone</label><div class="row" style="gap:8px">${H.HERO_SKINS.map((k, i) => `<button class="swatch ${i === (av.skin ?? 1) ? 'on' : ''}" style="background:${k.S}" onclick="A.setSkin(${i})" aria-label="${k.name}"></button>`).join('')}</div>
     <div class="actions"><button class="btn ghost" onclick="A.settings()">Edit name, starting level & settings</button></div>`, 'profile');
 }
 refreshers.profile = () => profileSheet();
@@ -871,7 +876,6 @@ const A = {
   quickEdit: quickEditSheet, quickForm: id => quickForm(id),
   quickUp: id => { const qs = db.settings.quick, i = qs.findIndex(x => x.id === id); if (i > 0) act(() => { [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]]; }); },
   profile: profileSheet,
-  setAvatar: id => act(() => { db.settings.avatar = { ...(db.settings.avatar || { skin: 1 }), id }; }),
   setSkin: i => act(() => { db.settings.avatar = { ...(db.settings.avatar || { id: 'hero' }), skin: i }; }),
   update: () => { if (updateWorker) updateWorker.postMessage('skipWaiting'); else location.reload(); },
 };

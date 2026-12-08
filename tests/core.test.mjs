@@ -391,18 +391,19 @@ test('character level: steps grow by 150, titles follow levels', () => {
   assert.equal(C.migrate(old).settings.avatar.id, 'wizard', 'existing users keep the wizard look');
 });
 
-test('pixel characters: every sprite is 16×16 and uses only known colours', async () => {
-  const S = await import('../docs/sprites.js');
-  for (const ch of S.CHARACTERS) {
-    const g = S.grid(ch.id);
-    assert.equal(g.length, 16, ch.id);
-    for (const r of g) assert.equal(r.length, 16, ch.id);
-    const svg = S.spriteSVG(ch.id, 0);
-    assert.ok(!svg.includes('undefined'), ch.id);
-    const used = new Set(g.join('').replace(/\./g, ''));
-    for (const p of used) assert.ok('KEcmDWwYRSs'.includes(p) || p in ch.colors, `${ch.id} uses unknown colour ${p}`);
+test('evolving hero: one 32×32 look per rank, known colours, every eye style draws', async () => {
+  const H = await import('../docs/hero.js');
+  assert.deepEqual(H.LOOKS.map(l => l.level), C.RANKS.map(([l]) => l), 'one look per rank');
+  assert.equal(H.lookFor(29).name, 'Journeyman'); assert.equal(H.lookFor(30).name, 'Adept'); assert.equal(H.lookFor(100).name, 'Legend');
+  for (const look of H.LOOKS) for (const e of H.EYES) {
+    const g = H.heroGrid(look, e.id);
+    assert.equal(g.length, 32); assert.ok(g.every(r => r.length === 32));
+    const svg = H.heroSVG(look, 0, 64, e.id);
+    assert.ok(!svg.includes('undefined'), `${look.name}/${e.id}`);
+    const cells = g.flat().filter(Boolean).length;
+    const filled = (svg.match(/<rect/g) || []).length;
+    assert.ok(filled > 50 && cells > 200, `${look.name} draws`);
   }
-  assert.equal(new Set(S.CHARACTERS.map(c => c.id)).size, S.CHARACTERS.length);
 });
 
 test('fresh start has nothing personal; old round names still count as done', () => {
